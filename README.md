@@ -22,7 +22,7 @@ Most visualisers pick a parameter and wiggle it. Here each musical quantity goes
 |---|---|---|
 | Dominant interval, a ratio *a : b* | Rotation number of the α fixed point: *a* spiral arms | Harmonic sieve → Stern–Brocot → multiplier map |
 | How that interval changes over the track | A path of *c* from bulb to bulb of the Mandelbrot set, through their roots | Viterbi → multiplier of the bulb's cycle, as a power series |
-| Fractal dimension of the loudness curve | Hausdorff dimension of the Julia set | Bowen's formula on a scale-cut cover, solved for c |
+| Fractal dimension of the loudness curve | Hausdorff dimension of the Julia set | Eigenvalue of the transfer operator, with bounds, solved for c |
 | Accent pattern of a bar, looped | A repelling cycle, whose multiplier is the zoom per loop | Periodic itinerary → pull-back → Newton |
 | Up / down contour of the whole track | One point of the Julia set, which spells the track when iterated | Symbolic coding in arbitrary precision |
 | The track's energy over time | The same measure on the plane | Heighway dragon as a measure-preserving fold |
@@ -47,9 +47,9 @@ The derivations are in [docs/THEORY.md](docs/THEORY.md), the architecture and au
 
 | Check | Reference | Measured |
 |---|---|---|
-| dim J(−1) | 1.2683 (McMullen) | 1.2682 |
-| dim J of the rabbit | 1.3934 (McMullen) | 1.3923 |
-| Sets solved for dimensions 1.40, 1.55 and 1.60, by an independent box count | 1.40, 1.55, 1.60 | 1.405, 1.552, 1.601 |
+| dim J(−1) | proved: 1.268352 to 1.268353 (Pollicott) | 1.268353 |
+| dim J of the rabbit | 1.3934 (McMullen) | 1.3934, bounds [1.3912, 1.3952] |
+| Sets solved for dimensions 1.40, 1.55 and 1.60, by an independent box count | 1.40, 1.55, 1.60 | 1.405, 1.551, 1.600 |
 | 1000 symbols stored in one point and read back | 0 errors | 0 errors |
 | Deep zoom at 1e259 against exact arithmetic, 200 pixels | 0 wrong iteration counts | 0 |
 | A view at 10³⁶², in float64, against exact arithmetic, 40 pixels | 0 wrong | 0 |
@@ -85,10 +85,10 @@ $ node cli/main.ts analyze synth:groove
   interval        694 cents ≈ 3/2 (+7.6), 22 % of the harmony
     → rotation    α turns by 1/3 (Stern–Brocot RL): 3 arms
   loudness curve  fractal dimension 1.4027
-    → Julia set   dim_H = 1.4033 at |f′(α)| = 1.1312, connected
-    → c           -0.122848001678 + 0.766877360658i
+    → Julia set   dim_H = 1.4034 in [1.3957, 1.4130] at |f′(α)| = 1.1248, connected
+    → c           -0.123051924049 + 0.761006380931i
   bar             11010010 (contrast 1.00)
-    → cycle       period 8, |Λ| = 1303.62
+    → cycle       period 8, |Λ| = 1287.36
 ```
 
 ## The page
@@ -106,11 +106,11 @@ Everything stays in the browser: no file and no sound is uploaded.
 ## Library
 
 ```ts
-import { isomorph, juliaDimension, lockDimension, DeepJulia } from './src/index.ts';
+import { encloseDimension, isomorph, lockDimension, DeepJulia } from './src/index.ts';
 
 const iso = isomorph(pcm);                        // Float32Array, mono, 22 050 Hz
 iso.lock.c;                                       // the solved constant
-juliaDimension([-1, 0]).dim;                      // 1.268 (published: 1.2683)
+encloseDimension([-1, 0]);                        // { dim: 1.2684, lo: 1.2664, hi: 1.2705, … }
 lockDimension(1 / 3, 1.4);                        // every c on that ray with dimension 1.4
 ```
 
@@ -120,7 +120,7 @@ The real-time renderers live behind one contract in `src/render/registry.ts`, wi
 
 - **The interval is the strongest one, not "the key".** In dense mixes it can hold as little as 8 % of the harmonic weight. `analyze` prints that share. Followed over time, notes played one after the other blur into the same frame, which favours seconds.
 - **Some dimensions are out of reach.** Along the 1/3 ray the peak is about 1.6. Above it the closest set is used and marked as clamped.
-- **The solved dimension is approximate.** Against a finer cover, 10 of 13 solved sets were within 0.005 of the target and the worst was off by 0.014, next to a parabolic parameter. The forward estimate at `t2: 15` matches published values to about 0.001.
+- **The solved dimension is measured, not proved.** Over 32 combinations of ray and target, 40 of 42 measured solutions held up to 0.002 against a finer net, the worst to 0.005. Next to parabolic parameters the measurement does not settle: 5 more solutions came from a cheaper estimate and are marked `approximate`. The bounds are checked at a few thousand points, not everywhere.
 - **Tempo:** on 72 synthetic grooves from 72 to 176 BPM, 52 were read exactly, 6 an octave off and 14 wrong. All 14 were at 150 BPM or faster, with even hi-hats.
 - **Loudness is not a clean power law.** On three real tracks the log–log fits reached only R² ≈ 0.97: a steady beat has a preferred scale. The dimension is a well-defined estimate, not proof that the curve is a fractal.
 - **"New" means new here.** A short search found music visualisers that steer Julia sets, but none that solve for these invariants. That was a web search, not a literature review.

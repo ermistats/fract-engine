@@ -8,6 +8,7 @@ import { INTERVAL_CLASSES } from './audio/progression.ts';
 import { cascade, cascadeHurst, dyad, noise, rng } from './audio/synth.ts';
 import { abs, csqrt, mul, type C } from './dynamics/complex.ts';
 import { isConnected, juliaDimension, lockDimension, measureDimension, ruelle } from './dynamics/dimension.ts';
+import { determinantDimension, encloseDimension, type Enclosure } from './dynamics/pressure.ts';
 import { Bulb, restPoint } from './dynamics/component.ts';
 import { DeepView } from './dynamics/deepView.ts';
 import { dragon, foldTurn, partitionLog } from './dynamics/dragon.ts';
@@ -90,15 +91,36 @@ export const checks: Record<string, () => Check[]> = {
       near(g, 'c = 1/4, parabolic (McMullen 1998)', 1.0812, at([0.25, 0], 16), 2e-3),
     ];
   },
+  bounds: () => {
+    const g = 'Dimension with bounds';
+    const rabbit: C = [-0.12256116687665, 0.74486176661974];
+    const inside = (name: string, value: number, e: Enclosure): Check => ({
+      group: g, claim: `${name} lies between the bounds`, expected: value.toFixed(6), got: `[${e.lo.toFixed(6)}, ${e.hi.toFixed(6)}]`, pass: e.lo <= value && value <= e.hi,
+    });
+    const at = (c: C, spacing: number) => encloseDimension(c, { spacing });
+    const five = determinantDimension(-5), basilica = at([-1, 0], 0.02), r = [0.2, 0.1, 0.05].map(h => at(rabbit, h));
+    const order = (r[0].dim - r[1].dim) / (r[1].dim - r[2].dim), width = r.map(e => e.hi - e.lo);
+    return [
+      near(g, 'c = −5, determinant of periodic points: period 8 against 12', five, determinantDimension(-5, 8), 1e-11, 12),
+      near(g, 'c = −5: transfer operator on a net, against the determinant', five, at([-5, 0], 0.025).dim, 1e-6, 7),
+      inside('c = −3: the determinant’s value', determinantDimension(-3), at([-3, 0], 0.05)),
+      near(g, 'c = −1, proved to lie in [1.268352, 1.268353] (Pollicott 2025)', 1.2683525, basilica.dim, 5e-6, 7),
+      inside('c = −1: the proved value', 1.2683525, basilica),
+      inside('rabbit (McMullen 1998): 1.3934', 1.3934, r[2]),
+      { group: g, claim: 'rabbit: change of the estimate from spacing 0.2 → 0.1 over 0.1 → 0.05 (second order: 4)', expected: '2.5 to 6', got: order.toFixed(2), pass: order > 2.5 && order < 6 },
+      { group: g, claim: 'rabbit: width of the bounds at 0.2, 0.1, 0.05', expected: 'falling, last < 0.006', got: width.map(w => w.toFixed(4)).join(', '), pass: width[0] > width[1] && width[1] > width[2] && width[2] < 0.006 },
+    ];
+  },
   lock: () => {
     const g = 'Inverse problem: c with a given dimension';
     return ([[1 / 3, 1.4], [1 / 5, 1.55], [2 / 7, 1.6]] as const).flatMap(([turns, target]) => {
       const l = lockDimension(turns, target);
       const c = l[l.length - 1].c;
-      const t2 = Math.floor(23 / target);
+      const e = encloseDimension(c, { guess: target });
       const name = `ρ = ${turns.toFixed(3)}, target ${target}`;
       return [
-        near(g, `${name}: finer cover of the solved set`, target, juliaDimension(c, { t1: t2 - 7, t2, maxNodes: 5e7 }).dim, 0.015),
+        near(g, `${name}: finer measurement of the solved set`, target, e.dim, 0.003),
+        { group: g, claim: `${name}: target between the bounds`, expected: String(target), got: `[${e.lo.toFixed(4)}, ${e.hi.toFixed(4)}]`, pass: e.lo <= target && target <= e.hi },
         near(g, `${name}: box count, an unrelated method`, target, boxDimension(c), 0.06, 3),
       ];
     });
@@ -209,7 +231,7 @@ export const checks: Record<string, () => Check[]> = {
       exact(g, 'changes of interval that cross two bifurcations and no more, of 10', '10', String(clean)),
       ((n: number): Check => ({ group: g, claim: 'control: a straight line crosses more, of 10', expected: '> 5', got: String(n), pass: n > 5 }))(straight),
       { group: g, claim: 'largest |λ| with the music at full swing', expected: '< 0.92', got: big.toFixed(3), pass: big < 0.92 },
-      below('dim J at four rest points against the target, largest error', dim, 0.02),
+      below('dim J at four rest points against the target, largest error', dim, 0.003),
     ];
   },
   view: () => {

@@ -9,7 +9,7 @@ src/
               multifractal, synth                                    any runtime
               decode      files → PCM                                Node
               live        tab / microphone → features, 43 per s      browser
-  dynamics/   rotation, dimension, itinerary, perturb, deepView, component, tour, fixed, dragon
+  dynamics/   rotation, dimension, pressure, itinerary, perturb, deepView, component, tour, fixed, dragon
   isomorph    music → solved c, cycle, address
   cpu         rasterisers for Julia sets at any depth, and the dragon
   render/     ten real-time renderers, their contract, and a host     browser
@@ -43,7 +43,7 @@ Magnitude weighting rather than power keeps the centroid from collapsing onto th
 
 ## Solving
 
-`isomorph(pcm)` takes about 1.3 s for a three-minute track, split between the two sets of spectra and the dimension solver.
+`isomorph(pcm)` takes one to two and a half seconds for a three- to five-minute track, split between the two sets of spectra and the dimension solver. Intervals with large numbers are the slow ones: their rays run close to parabolic parameters.
 
 1. Interval → ρ = (a − b)/a. Without two pitched voices, ρ = 1/q with q = 3…9 from the mean brightness.
 2. Higuchi dimension D → all c on the ray with dim J = D → a connected one if there is one.

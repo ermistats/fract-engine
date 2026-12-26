@@ -16,9 +16,10 @@
  * each branch's own overshoot past T, so lattice cases (c = 0: every derivative is 2ⁿ) come out
  * exact.
  *
- * Accuracy, measured against published values and finer covers: docs/VALIDATION.md.
+ * It is robust and cheap, and off by up to a few hundredths. pressure.ts is the precise one.
  */
 import { csqrt, type C } from './complex.ts';
+import { encloseDimension } from './pressure.ts';
 import { cFromMultiplier } from './rotation.ts';
 
 export interface DimensionOptions {
@@ -125,11 +126,13 @@ export interface DimensionLock {
   /** |f'(α)|: the radius along the ray of rotation number `turns`. */
   r: number;
   c: [number, number];
-  /** Dimension at c, measured on the fine cover (not the target copied back). */
+  /** Dimension at c, measured there (not the target copied back). */
   dim: number;
   connected: boolean;
-  /** The target lies above every dimension on this ray: the closest point is returned. */
+  /** No set on this ray has the target's dimension: the closest one found is returned. */
   clamped: boolean;
+  /** The precise measurement did not settle; `dim` is from a cover and may be off by a few hundredths. */
+  approximate: boolean;
 }
 
 /** Samples of r scanned along a ray. 1 itself is parabolic and left out. */
@@ -147,62 +150,72 @@ export interface RayProfile {
 /** dim J along the ray ρ = turns, the function lockDimension inverts. */
 export const scanRay = (turns: number): RayProfile => ({ turns, r: R_GRID, dim: R_GRID.map(r => coarseOn(turns, r)) });
 
-/**
- * Fine measurement within a fixed budget: the cover has ≈ 2^(t2·dim) pieces, so t2 is chosen to
- * keep about 2^21 of them whatever the dimension.
- */
-export function measureDimension(c: C, expected: number): number {
+/** The transfer operator (pressure.ts), good to about 0.001 at this spacing; NaN next to parabolic parameters. */
+const precise = (c: C, guess: number): number =>
+  encloseDimension(c, { spacing: 0.2, guess, tests: 0, maxPoints: 12_000, maxWork: 1e7 }).dim;
+
+/** A cover of about 2^21 pieces: always an answer, off by up to a few hundredths. */
+function byCover(c: C, expected: number): number {
   const t2 = Math.max(8, Math.min(40, Math.floor(21 / Math.max(0.5, expected))));
   return juliaDimension(c, { t1: Math.max(4, t2 - 7), t2, maxNodes: 12_000_000 }).dim;
+}
+
+export function measureDimension(c: C, expected: number): number {
+  const dim = precise(c, expected);
+  return Number.isFinite(dim) ? dim : byCover(c, expected);
 }
 
 /**
  * All parameters on the ray ρ = turns, r ∈ (1, 1.9], whose Julia set has Hausdorff dimension
  * `target`, in order of r. Going outwards the dimension climbs through the limb attached at ρ,
  * peaks near the edge of the Mandelbrot set and falls towards 0 as J scatters into dust, so there
- * is typically one solution on each side. If the target is above the peak, the peak is returned.
+ * is typically one solution on each side. If no set on the ray has the target's dimension, the closest one found is returned.
  *
- * Crossings are bracketed and bisected with a coarse, cheap cover. Its error varies slowly with r, so
- * the result is corrected against the fine one: measure, shift the coarse target by the defect,
- * solve again.
+ * Crossings are found with a coarse, cheap cover. From there a secant search runs on the precise
+ * measurement; `dim` is that measurement at the r returned.
  */
 export function lockDimension(turns: number, target: number, profile = scanRay(turns)): DimensionLock[] {
-  const coarse = (r: number) => coarseOn(turns, r);
-  const fine = (r: number) => measureDimension(cFromMultiplier(turns, r), target);
-  const make = (r: number, dim: number, clamped: boolean): DimensionLock => {
+  const make = ({ r, dim, approximate }: Measured, clamped: boolean): DimensionLock => {
     const c = cFromMultiplier(turns, r);
-    return { r, c, dim, connected: isConnected(c), clamped };
+    return { r, c, dim, connected: isConnected(c), clamped, approximate };
   };
   const d = profile.dim;
-  /** Root of coarse(r) = goal nearest to r0, or null when there is no crossing within two cells. */
-  const root = (goal: number, i0: number): number | null => {
-    for (const i of [i0, i0 - 1, i0 + 1, i0 - 2, i0 + 2]) {
-      if (i < 1 || i >= R_GRID.length || !((d[i - 1] - goal) * (d[i] - goal) <= 0)) continue;
-      let a = R_GRID[i - 1], b = R_GRID[i];
-      const up = d[i] > d[i - 1];
-      for (let k = 0; k < 14; k++) { const m = (a + b) / 2; if ((coarse(m) > goal) === up) b = m; else a = m; }
-      return (a + b) / 2;
-    }
-    return null;
-  };
-
-  const out: DimensionLock[] = [];
+  type Measured = { r: number; dim: number; approximate: boolean };
+  const out: DimensionLock[] = [], near: Measured[] = [];
+  // the coarse curve runs a few hundredths low: near its peak, start from just below it
+  const level = Math.min(target, Math.max(...d.filter(Number.isFinite)) - 0.02);
   for (let i = 1; i < R_GRID.length; i++) {
-    if (!((d[i - 1] - target) * (d[i] - target) <= 0)) continue;
-    let r = root(target, i), dim = r === null ? NaN : fine(r), goal = target;
-    for (let k = 0; k < 3 && r !== null && Math.abs(dim - target) > LOCK_TOL; k++) {
-      goal += target - dim;
-      const next = root(goal, i);
-      if (next === null) break;
-      const v = fine(next);
-      if (!(Math.abs(v - target) < Math.abs(dim - target))) break;
-      r = next;
-      dim = v;
+    if (!((d[i - 1] - level) * (d[i] - level) <= 0)) continue;
+    const [a, b] = [R_GRID[i - 1], R_GRID[i]], reach = b - a;
+    // where the operator failed to settle twice it will again: stay with the cover
+    let failed = 0;
+    const measure = (r: number): Measured => {
+      const c = cFromMultiplier(turns, r), v = failed < 2 ? precise(c, target) : NaN;
+      if (Number.isFinite(v)) return { r, dim: v, approximate: false };
+      failed++;
+      return { r, dim: byCover(c, target), approximate: true };
+    };
+    let at = measure(a + (reach * (level - d[i - 1])) / (d[i] - d[i - 1])), slope = (d[i] - d[i - 1]) / reach;
+    let best = at;
+    for (let k = 0; k < 5 && Math.abs(best.dim - target) > LOCK_TOL; k++) {
+      // the first step takes its slope from the coarse curve; none is longer than a cell or leaves the neighbourhood
+      const step = Math.max(-reach, Math.min(reach, (target - at.dim) / slope));
+      const next = measure(Math.max(R_GRID[0], a - 2 * reach, Math.min(b + 2 * reach, at.r + step)));
+      if (!Number.isFinite(next.dim) || next.r === at.r) break;
+      const m = (next.dim - at.dim) / (next.r - at.r);
+      if (Number.isFinite(m) && m * slope > 0) slope = m;
+      at = next;
+      if (Math.abs(at.dim - target) < Math.abs(best.dim - target)) best = at;
     }
-    if (r !== null && Number.isFinite(dim) && !out.some(o => Math.abs(o.r - r) < 0.02)) out.push(make(r, dim, false));
+    // further off than this it is no solution: the coarse curve crossed the target, the set does not
+    if (Math.abs(best.dim - target) > 0.02) near.push(best);
+    else if (!out.some(o => Math.abs(o.r - best.r) < 0.01)) out.push(make(best, false));
   }
   if (out.length) return out;
-  let best = 0;
-  for (let i = 1; i < d.length; i++) if (Math.abs(d[i] - target) < Math.abs(d[best] - target) || !Number.isFinite(d[best])) best = i;
-  return [make(R_GRID[best], fine(R_GRID[best]), true)];
+  let k = 0;
+  for (let i = 1; i < d.length; i++) if (Math.abs(d[i] - target) < Math.abs(d[k] - target) || !Number.isFinite(d[k])) k = i;
+  const c = cFromMultiplier(turns, R_GRID[k]), v = precise(c, target), settled = Number.isFinite(v);
+  near.push({ r: R_GRID[k], dim: settled ? v : byCover(c, target), approximate: !settled });
+  const off = (x: Measured) => (Number.isFinite(x.dim) ? Math.abs(x.dim - target) : Infinity);
+  return [make(near.reduce((x, y) => (off(y) < off(x) ? y : x)), true)];
 }

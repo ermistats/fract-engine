@@ -715,6 +715,7 @@ export class MathsPanel {
     this.dimRows.set([
       ['track, Higuchi', `${f(iso.target, 4)} (R² ${f(iso.higuchi.r2, 4)})`],
       ['solved set, Hausdorff', `${f(iso.lock.dim, 4)}${iso.lock.clamped ? ', the most this ray allows' : ''}`],
+      ...(Number.isFinite(iso.enclosure.lo + iso.enclosure.hi) ? [['between', `${f(iso.enclosure.lo, 4)} and ${f(iso.enclosure.hi, 4)}`] as [string, string]] : []),
       ['solutions r', iso.locks.map(l => `${l.r.toFixed(4)} ${l.connected ? 'connected' : 'dust'}`).join(', ')],
     ]);
     if (!p.begin()) return;

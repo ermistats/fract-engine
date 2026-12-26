@@ -9,6 +9,7 @@ export * from './audio/rhythm.ts';
 export * from './dynamics/complex.ts';
 export * from './dynamics/rotation.ts';
 export * from './dynamics/dimension.ts';
+export { determinantDimension, encloseDimension, type Enclosure, type EnclosureOptions } from './dynamics/pressure.ts';
 export * from './dynamics/itinerary.ts';
 export * from './dynamics/perturb.ts';
 export * from './dynamics/dragon.ts';
