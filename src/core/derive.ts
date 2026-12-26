@@ -15,7 +15,7 @@ export function complexityOf(analysis: Analysis): number {
   let v = cache.get(analysis);
   if (v === undefined) {
     const amp = analysis.features.amp;
-    v = amp.length < 4 * KMAX ? 1.5 : higuchiFD(Float64Array.from(amp), KMAX);
+    v = amp.length < 4 * KMAX ? 1.5 : higuchiFD(amp, KMAX);
     cache.set(analysis, v);
   }
   return v;

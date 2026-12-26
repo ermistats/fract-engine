@@ -1,6 +1,6 @@
 # fract-engine
 
-Music in, dynamical systems out. The engine analyses a track and then **solves** for a Julia set whose invariants match it, instead of mapping loudness to a colour or pitch to a slider. There is no site and almost no interface: a TypeScript library, a terminal app, and seven WebGL2 / Canvas2D renderers with a bare test page.
+Music in, dynamical systems out. The engine analyses a track and then **solves** for a Julia set whose invariants match it, instead of mapping loudness to a colour or pitch to a slider. It is a TypeScript library with a terminal app, ten real-time WebGL2 / Canvas2D renderers, and a local page that shows the maths as it happens.
 
 No runtime dependencies. Node ≥ 22.18 runs the TypeScript as it is; there is no build step.
 
@@ -85,6 +85,18 @@ $ node cli/main.ts analyze synth:groove
     → cycle       period 8, |Λ| = 1303.62
 ```
 
+## The page
+
+`npm install && npm run web`, then open the address it prints.
+
+![Controls, the fractal, and the maths](docs/img/page.png)
+
+Controls on the left: a file or a generated track, ten fractals in two menus, and at the foot the microphone, another tab, and a button to download the picture. The small bar on the picture zooms and turns it, and every new track gets a random palette. Maths on the right, live: the equation being iterated with its current values, the spectrum with the voices found in it, the interval histogram, c on the parameter plane with the ray it was solved on, the critical orbit, dim J against r, the bar and the contour as symbols, and the digits of the track's own point lighting up as the zoom needs them.
+
+`loop` and `address` run on the GPU at any depth. At 1e217× the shader still works in float32, and agrees with the exact CPU engine on 99.95 % of the pixels ([how](docs/THEORY.md#5-deep-zoom-at-a-fixed-c)).
+
+Everything stays in the browser: no file and no sound is uploaded.
+
 ## Library
 
 ```ts
@@ -96,7 +108,7 @@ juliaDimension([-1, 0]).dim;                      // 1.268 (published: 1.2683)
 lockDimension(1 / 3, 1.4);                        // every c on that ray with dimension 1.4
 ```
 
-The real-time renderers (Julia, tree, walk, flame, Newton, Lyapunov, quaternion Julia) live behind one contract in `src/render/registry.ts`, with a framework-free host in `src/render/stage.ts`. `npm install && npm run web` opens a bare page that draws them from a file or the microphone.
+The real-time renderers live behind one contract in `src/render/registry.ts`, with a framework-free host in `src/render/stage.ts`.
 
 ## Limits
 
@@ -111,7 +123,7 @@ The real-time renderers (Julia, tree, walk, flame, Newton, Lyapunov, quaternion 
 
 ```sh
 npm install      # typescript, vite and node types, for checking and the web page only
-npm test         # 65 tests, about 5 s
+npm test         # 70 tests, about 5 s
 npm run check    # types
 ```
 

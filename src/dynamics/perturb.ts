@@ -45,10 +45,10 @@ export interface OrbitSample {
   trap: number;
 }
 
-interface Level { ar: Float64Array; ai: Float64Array; r: Float64Array }
+export interface Level { ar: Float64Array; ai: Float64Array; r: Float64Array }
 
 /** A reference orbit (indices 0 … steps) with its linear blocks: levels[j] holds blocks of 2ʲ steps. */
-interface Ref { x: Float64Array; y: Float64Array; steps: number; levels: Level[] }
+export interface Ref { x: Float64Array; y: Float64Array; steps: number; levels: Level[] }
 
 export class DeepJulia {
   readonly c: C;
@@ -69,10 +69,10 @@ export class DeepJulia {
   constructor(c: C, center: FixC, maxIter: number) {
     this.c = c;
     this.maxIter = maxIter;
-    this.main = orbit(center, c, maxIter);
+    this.main = referenceOrbit(center, c, maxIter);
     this.length = this.main.steps;
     // the critical orbit starts at 0 and stays O(1) until it escapes: a fixed 128 bits is ample
-    this.crit = orbit({ re: 0n, im: 0n, bits: 128 }, c, maxIter);
+    this.crit = referenceOrbit({ re: 0n, im: 0n, bits: 128 }, c, maxIter);
     this.accelerate = Math.max(this.length, this.crit.steps) > 128;
   }
 
@@ -159,7 +159,7 @@ export class DeepJulia {
 }
 
 /** Orbit of z₀ under z² + c, rounded to float64: indices 0 … n, ending at escape or maxIter. */
-function orbit(z0: FixC, c: C, maxIter: number): Ref {
+export function referenceOrbit(z0: FixC, c: C, maxIter: number): Ref {
   const cr = toFixed(c[0], z0.bits), ci = toFixed(c[1], z0.bits);
   const xs: number[] = [], ys: number[] = [];
   let z = z0;

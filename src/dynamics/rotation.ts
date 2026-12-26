@@ -9,12 +9,18 @@
  * coupled oscillators lock onto rationals in the same way, which is why a musical interval has a
  * natural place on this curve (audio/harmony.ts).
  */
-import { TAU, arg, step, type C } from './complex.ts';
+import { TAU, arg, csqrt, step, type C } from './complex.ts';
 
 /** c on (r = 1), inside (r < 1) or outside (r > 1) the main cardioid at rotation number `turns`. */
 export function cFromMultiplier(turns: number, r = 1): [number, number] {
   const wr = r * Math.cos(TAU * turns), wi = r * Math.sin(TAU * turns);
   return [wr / 2 - (wr * wr - wi * wi) / 4, wi / 2 - (wr * wi) / 2];
+}
+
+/** The inverse of cFromMultiplier: w = 1 − √(1 − 4c), as turns in (−½, ½] and modulus. */
+export function multiplierOf(c: C): { turns: number; r: number } {
+  const [a, b] = csqrt(1 - 4 * c[0], -4 * c[1]);
+  return { turns: Math.atan2(-b, 1 - a) / TAU, r: Math.hypot(1 - a, b) };
 }
 
 export interface Rational {

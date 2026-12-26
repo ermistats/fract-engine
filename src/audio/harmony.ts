@@ -23,7 +23,7 @@ const MATCH_CENTS = 35;
 const F_LO = 55, F_HI = 1760;
 export const TOLERANCE_CENTS = 18;
 
-interface Peak { f: number; a: number }
+export interface Peak { f: number; a: number }
 export interface Voice { hz: number; salience: number }
 
 export interface Interval extends Rational {
@@ -118,21 +118,36 @@ function modeOf(hist: Float64Array): Interval | null {
   return { ...r, cents: c, error: cents(r.p / r.q) - c, strength: w / total };
 }
 
+/** Spectrum and voices of single 8192-point frames. The returned magnitudes are reused by the next call. */
+export class SpectrumProbe {
+  readonly binHz = ANALYSIS_SR / N;
+  readonly mag = new Float64Array(N / 2);
+  private readonly hann = Float64Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+  private readonly re = new Float64Array(N);
+  private readonly im = new Float64Array(N);
+
+  /** Measure the frame starting at sample `start` (zero outside the signal). */
+  at(pcm: Float32Array, start: number): Voice[] {
+    const { re, im, mag, hann } = this;
+    for (let i = 0; i < N; i++) { re[i] = (pcm[start + i] ?? 0) * hann[i]; im[i] = 0; }
+    fft(re, im);
+    for (let k = 0; k < N / 2; k++) mag[k] = (Math.hypot(re[k], im[k]) * 4) / N;
+    return voicesOf(peaksOf(mag, this.binHz));
+  }
+  /** The frame centred on time t. */
+  around(pcm: Float32Array, t: number): Voice[] { return this.at(pcm, Math.round(t * ANALYSIS_SR) - N / 2); }
+}
+
 /** Analyse mono PCM at ANALYSIS_SR. */
 export function analyzeHarmony(pcm: Float32Array, windowSec = 4): Harmony {
-  const binHz = ANALYSIS_SR / N;
-  const hann = Float64Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
-  const re = new Float64Array(N), im = new Float64Array(N), mag = new Float64Array(N / 2);
+  const probe = new SpectrumProbe();
   const frames = Math.max(0, Math.floor((pcm.length - N) / HOP) + 1);
   const per = Math.max(1, Math.round((windowSec * ANALYSIS_SR) / HOP));
   const all = new Float64Array(1200);
   const windows: (Interval | null)[] = [];
   let win = new Float64Array(1200);
   for (let f = 0; f < frames; f++) {
-    for (let i = 0; i < N; i++) { re[i] = pcm[f * HOP + i] * hann[i]; im[i] = 0; }
-    fft(re, im);
-    for (let k = 0; k < N / 2; k++) mag[k] = (Math.hypot(re[k], im[k]) * 4) / N;
-    const vs = voicesOf(peaksOf(mag, binHz));
+    const vs = probe.at(pcm, f * HOP);
     for (let i = 0; i < vs.length; i++) {
       for (let j = i + 1; j < vs.length; j++) {
         const hi = Math.max(vs[i].hz, vs[j].hz), lo = Math.min(vs[i].hz, vs[j].hz);

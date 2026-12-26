@@ -100,7 +100,7 @@ async function main(): Promise<number> {
 
   if (cmd === 'analyze') {
     if (opt.json) {
-      const { analysis, harmony, address, depth, ...x } = iso;
+      const { analysis, harmony, address, depth, profile: _p, higuchi: _h, ...x } = iso;
       const { histogram: _, ...h } = harmony;
       console.log(JSON.stringify({
         track: track.name, stats: analysis.stats, harmony: h, ...x, loopCenter: undefined, contour: x.contour.join(''), word: x.word.join(''),

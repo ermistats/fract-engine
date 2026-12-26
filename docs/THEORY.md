@@ -104,7 +104,23 @@ Measured on an Apple M4 Pro, one thread, c = c(1.02·e^{2πi/3}), a view with in
 | 1e100 | 6 ms | 4.7 µs | 18 µs | 2.5 ms | 540× |
 | 1e259 | 59 ms | 3.8 µs | 32 µs | 11.0 ms | 2890× |
 
-On short orbits the blocks cost more than they save, so they are switched off below 128 steps. The limit is float64's exponent: pixels below 1e-285 are not supported.
+**The whole dive as one product.** For the views that sit on a point of J (sections 3 and 4) more is possible. If every pixel's offset satisfies |δ| < ε|2Z_k| up to step k₀, then for the whole picture
+
+    δ_{k₀} = A δ₀ ,      A = Π_{k<k₀} 2Z_k .                                               (10)
+
+|A| is about ε/|δ₀|, so the depth cancels: at 1e217× the pixel spacing of 1e-220 times |A| is an ordinary number near 1e-8. The product is formed on the CPU in logarithms. The GPU starts at step k₀ with offsets of about 1e-6, well inside float32, and runs a few hundred steps with the orbit in a float texture. The cost no longer depends on the depth. A prefix minimum of log₂(ε|2Z_k|/|A_k|) makes finding k₀ a binary search, so it can follow the camera every frame.
+
+| View | Zoom | Steps in the product | Pixels that differ from the CPU engine | Control: one octave deeper |
+|---|---|---|---|---|
+| address | 1 | 0 | 0.01 % | 16 % |
+| address | 1e25 | 59 | 0.02 % | 33 % |
+| address | 1e105 | 340 | 0.03 % | 29 % |
+| address | 1e217 | 707 | 0.05 % | 41 % |
+| loop | 1e12 | 17 | 0.03 % | 24 % |
+
+(540 × 405 pixels, float32 against the float64 engine; a pixel differs when a channel is off by more than 12 of 255.)
+
+On short orbits the CPU blocks cost more than they save, so they are switched off below 128 steps. The CPU engine's limit is float64's exponent: pixels below 1e-285 are not supported.
 
 ## 6. Time folded into area
 

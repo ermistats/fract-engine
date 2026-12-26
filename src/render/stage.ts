@@ -17,10 +17,11 @@ import type { Palette } from '../core/palettes.ts';
 import type { Analysis, FractalType } from '../core/types.ts';
 import { FrameState, LiveFrameState } from './frameState.ts';
 import type { JuliaSignature } from './julia.ts';
+import type { DeepFrame } from './solved.ts';
 import { subscribeJuliaCalmQuiet } from './julia.ts';
 import {
   createRenderer, createTarget, releaseTarget, songContext, styleDef,
-  type FractalRenderer, type RenderQuality, type RenderTarget, type StyleDef,
+  type FractalRenderer, type RenderQuality, type RenderTarget, type SolvedTrack, type StyleDef,
 } from './registry.ts';
 import { frameFor, NO_INSETS, ViewController } from './view.ts';
 
@@ -41,6 +42,8 @@ export interface StageSignal {
   time: number | null;
   /** Julia's constant, when the style has one. */
   c: [number, number] | null;
+  /** Set by the styles that zoom by themselves. */
+  deep: DeepFrame | null;
 }
 
 export class Stage {
@@ -57,6 +60,7 @@ export class Stage {
   private fs: FrameState | null = null;
   private analysis: Analysis | null = null;
   private signature: JuliaSignature | null = null;
+  private solved: SolvedTrack | null = null;
   private live: LiveEngine | null = null;
   private offs: (() => void)[] = [];
   private offLive: (() => void) | null = null;
@@ -70,6 +74,12 @@ export class Stage {
   private scale = 1;
   private lite = false;
   private avgDt = 1 / 60;
+  /** Frames to wait before the next quality change, so its effect is in avgDt. */
+  private hold = 0;
+  /** Frame time at full quality when quality last started to drop. */
+  private bestDt = 0;
+  /** Frame time the environment imposes, seconds. */
+  private pace = 0;
   private lost = false;
   private disposed = false;
 
@@ -96,11 +106,15 @@ export class Stage {
   get style(): FractalType { return this.def.key; }
   get palette(): Palette { return this.opts.palette; }
 
-  /** Draw a finished track. `signature` replaces the styled θ and r (see isomorphSignature). */
-  setTrack(analysis: Analysis, signature: JuliaSignature | null = null): void {
+  /**
+   * Draw a finished track. `solved` is what Loop, Address and Dragon draw; `signature` replaces the
+   * styled θ and r of Julia and Sculpture (see isomorphSignature).
+   */
+  setTrack(analysis: Analysis, { signature = null, solved = null }: { signature?: JuliaSignature | null; solved?: SolvedTrack | null } = {}): void {
     this.setLive(null);
     this.analysis = analysis;
     this.signature = signature;
+    this.solved = solved;
     this.fs = new FrameState(analysis);
     this.fs.snap(this.clock().time);
     this.feed(false);
@@ -118,6 +132,7 @@ export class Stage {
       if (!a || this.fs instanceof LiveFrameState) return;
       this.analysis = a;
       this.signature = null;
+      this.solved = null;
       this.fs = new LiveFrameState(engine, a);
       this.feed(true);
     };
@@ -201,7 +216,7 @@ export class Stage {
   private feed(live: boolean): void {
     if (!this.analysis || !this.renderer) return;
     const ctx = songContext(this.analysis);
-    this.renderer.setSong({ ...ctx, signature: this.signature ?? ctx.signature, live });
+    this.renderer.setSong({ ...ctx, signature: this.signature ?? ctx.signature, live, solved: this.solved });
   }
 
   // ─── loop ───────────────────────────────────────────────────────────────────
@@ -238,15 +253,26 @@ export class Stage {
     }
   };
 
+  /**
+   * Trade quality for speed while frames are late: first samples, then resolution, one step at a
+   * time. If the cheapest draft is no faster than the best one, the pace is not ours (a 30 Hz
+   * display, power saving, a busy machine): remember it, go back to full quality and only react to
+   * frames that are late by that measure.
+   */
   private adapt(dt: number): void {
-    this.avgDt = this.avgDt * 0.9 + dt * 0.1;
-    if (!this.def.adaptive) return;
-    if (this.avgDt > 0.024) {
+    this.avgDt = this.avgDt * 0.85 + dt * 0.15;
+    if (!this.def.adaptive || --this.hold > 0) return;
+    const late = Math.max(0.024, this.pace * 1.25), early = Math.max(0.0175, this.pace * 1.08);
+    if (this.avgDt > late) {
+      if (!this.lite && this.scale === 1) this.bestDt = this.avgDt;
       if (!this.lite) this.lite = true;
-      else this.scale = Math.max(this.def.minDraftScale, this.scale * 0.9);
-    } else if (this.avgDt < 0.0175) {
-      if (this.scale < 1) this.scale = Math.min(1, this.scale * 1.03);
-      else if (this.avgDt < 0.014) this.lite = false;
+      else if (this.scale > this.def.minDraftScale) this.scale = Math.max(this.def.minDraftScale, this.scale * 0.8);
+      else if (this.avgDt > this.bestDt * 0.85) { this.pace = this.avgDt; this.lite = false; this.scale = 1; }
+      else return;
+      this.hold = 14;
+    } else if (this.avgDt < early && (this.scale < 1 || this.lite)) {
+      if (this.scale < 1) this.scale = Math.min(1, this.scale * 1.12); else this.lite = false;
+      this.hold = 30;
     }
   }
 
@@ -274,7 +300,7 @@ export class Stage {
       this.renderer = null;
       return false;
     }
-    this.opts.onFrame?.({ amp: fs.amp, freq: fs.freq, tex: fs.tex, pulse: fs.pulse, time: fs.time, c: r.liveConstant?.() ?? null });
+    this.opts.onFrame?.({ amp: fs.amp, freq: fs.freq, tex: fs.tex, pulse: fs.pulse, time: fs.time, c: r.liveConstant?.() ?? null, deep: r.deepFrame?.() ?? null });
     return more === true;
   }
 }

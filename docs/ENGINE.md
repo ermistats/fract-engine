@@ -11,10 +11,10 @@ src/
   dynamics/   rotation, dimension, itinerary, perturb, fixed, dragon
   isomorph    music → solved c, cycle, address
   cpu         rasterisers for Julia sets at any depth, and the dragon
-  render/     seven real-time renderers, their contract, and a host   browser
+  render/     ten real-time renderers, their contract, and a host     browser
   verify      every claim, checked
 cli/          terminal app, PNG writer, worker pool
-web/          one page to look at the GPU renderers
+web/          the page: controls, renderers, live maths
 ```
 
 `dynamics/`, `isomorph` and `cpu` touch neither the DOM nor Node.
@@ -60,6 +60,9 @@ One colour model for every depth, all of it a function of the distance estimate 
 | Key | System | What the music drives |
 |---|---|---|
 | `julia` | z² + c; GPU to about 5000×, then float64 workers to 1e12× | c along and across the cardioid |
+| `loop` | The endless zoom of a repeated bar, float32 at any depth | One loop of the zoom per loop of the bar |
+| `address` | The dive to the track's point, float32 at any depth | One symbol per eighth note |
+| `dragon` | The track folded onto the Heighway dragon | Cell brightness and colour, and the playhead |
 | `qjulia` | q² + c on quaternions, sphere-traced | The 4D slice, tilt and camera |
 | `newton` | Relaxed Newton with a Nova term; one root per section of the track | Root radii, relaxation, beat kick |
 | `lyapunov` | Logistic map forced by the bar's accents as a continuous A/B sequence | The sequence itself and the window |
@@ -67,4 +70,4 @@ One colour model for every depth, all of it a function of the distance estimate 
 | `tree` | Binary branching, depth from the fractal dimension | Spread, bend, wind |
 | `walk` | A turtle: brightness turns, loudness steps | The path |
 
-A style is one file and one registry entry. The contract is the header of `src/render/registry.ts`: the host owns the context, `setSong` runs once per track, `draw` paints one complete frame, and returning `true` asks for another (progressive refinement). `Stage` is the host to copy: it lowers sample count before resolution when the GPU falls behind, settles into one full-quality frame, and survives context loss.
+`loop`, `address` and `dragon` need a solved whole track, so they are not available for live sound. A style is one file and one registry entry. The contract is the header of `src/render/registry.ts`: the host owns the context, `setSong` runs once per track, `draw` paints one complete frame, and returning `true` asks for another (progressive refinement). `Stage` is the host to copy: it lowers sample count before resolution when the GPU falls behind, goes back to full quality when that does not make frames any faster (a 30 Hz cap, not a slow GPU), settles into one full-quality frame, and survives context loss.

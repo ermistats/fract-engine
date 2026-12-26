@@ -85,50 +85,45 @@ export function gaussianSmooth(arr: Float64Array, sigma: number): Float64Array {
   return out;
 }
 
-// ─── Higuchi Fractal Dimension ────────────────────────────────────────────────
-export function higuchiFD(signal: Float64Array, kmax = 20): number {
-  const N = signal.length;
-  const Lk = new Float64Array(kmax);
-
-  for (let k = 1; k <= kmax; k++) {
-    let Lmk_sum = 0;
-    for (let m = 1; m <= k; m++) {
-      let Lm = 0;
-      const maxI = Math.floor((N - m) / k);
-      for (let i = 1; i <= maxI; i++) {
-        Lm += Math.abs(signal[m - 1 + i * k] - signal[m - 1 + (i - 1) * k]);
-      }
-      if (maxI > 0) {
-        Lm = (Lm * (N - 1)) / (maxI * k) / k;
-        Lmk_sum += Lm;
-      }
-    }
-    Lk[k - 1] = Lmk_sum / k;
-  }
-
-  // linear regression of log(Lk) vs log(1/k) => slope = FD
-  const xArr: number[] = [];
-  const yArr: number[] = [];
-  for (let k = 1; k <= kmax; k++) {
-    if (Lk[k - 1] > 0) {
-      xArr.push(Math.log(1 / k));
-      yArr.push(Math.log(Lk[k - 1]));
-    }
-  }
-
-  if (xArr.length < 2) return 1.5;
-
-  const n = xArr.length;
-  let sumX = 0, sumY = 0, sumXX = 0, sumXY = 0;
-  for (let i = 0; i < n; i++) {
-    sumX += xArr[i];
-    sumY += yArr[i];
-    sumXX += xArr[i] * xArr[i];
-    sumXY += xArr[i] * yArr[i];
-  }
-  const slope = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX);
-  return Math.max(1.0, Math.min(2.0, slope));
+// ─── Higuchi fractal dimension ────────────────────────────────────────────────
+export interface HiguchiCurve {
+  /** log(1/k) and log L(k) for k = 1 … kmax. */
+  x: number[];
+  y: number[];
+  /** Slope: the dimension, clamped to 1..2. */
+  dim: number;
+  intercept: number;
+  r2: number;
 }
+
+/**
+ * Length of the curve read at stride k, L(k) = mean_m Σ|x(m+ik) − x(m+(i−1)k)|·(N−1) / (⌊(N−m)/k⌋·k²).
+ * A fractal curve has L(k) ~ k^−D, so D is the slope of log L against log(1/k).
+ */
+export function higuchiCurve(signal: ArrayLike<number>, kmax = 20): HiguchiCurve {
+  const N = signal.length;
+  const x: number[] = [], y: number[] = [];
+  for (let k = 1; k <= kmax; k++) {
+    let sum = 0;
+    for (let m = 1; m <= k; m++) {
+      const steps = Math.floor((N - m) / k);
+      if (steps <= 0) continue;
+      let L = 0;
+      for (let i = 1; i <= steps; i++) L += Math.abs(signal[m - 1 + i * k] - signal[m - 1 + (i - 1) * k]);
+      sum += (L * (N - 1)) / (steps * k) / k;
+    }
+    if (sum > 0) { x.push(Math.log(1 / k)); y.push(Math.log(sum / k)); }
+  }
+  const n = x.length;
+  if (n < 2) return { x, y, dim: 1.5, intercept: 0, r2: 0 };
+  let sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
+  for (let i = 0; i < n; i++) { sx += x[i]; sy += y[i]; sxx += x[i] * x[i]; sxy += x[i] * y[i]; syy += y[i] * y[i]; }
+  const a = n * sxy - sx * sy, d = n * sxx - sx * sx, e = n * syy - sy * sy;
+  const slope = a / d;
+  return { x, y, dim: Math.max(1, Math.min(2, slope)), intercept: (sy - slope * sx) / n, r2: e > 0 ? (a * a) / (d * e) : 1 };
+}
+
+export const higuchiFD = (signal: ArrayLike<number>, kmax = 20): number => higuchiCurve(signal, kmax).dim;
 
 // ─── Track analysis ───────────────────────────────────────────────────────────
 
