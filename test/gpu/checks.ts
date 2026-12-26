@@ -77,9 +77,11 @@ export async function run(): Promise<GpuCheck[]> {
     const a = await grab();
     const gl = def.tech === 'webgl2' ? host.querySelector('canvas')!.getContext('webgl2') : null;
     const error = failure || (gl?.getError() ? 'GL error' : '');
-    const colours = new Set<number>();
-    for (let i = 0; i < a.rgba.length; i += 4) colours.add((a.rgba[i] << 16) | (a.rgba[i + 1] << 8) | a.rgba[i + 2]);
-    out.push({ name: `${def.key} draws`, got: error || `${colours.size} colours`, want: '> 50 colours', pass: !error && colours.size > 50 });
+    // painted: not the commonest colour, which is the background of the line drawings
+    const count = new Map<number, number>();
+    for (let i = 0; i < a.rgba.length; i += 4) { const k = (a.rgba[i] << 16) | (a.rgba[i + 1] << 8) | a.rgba[i + 2]; count.set(k, (count.get(k) ?? 0) + 1); }
+    const painted = 1 - Math.max(...count.values()) / (a.w * a.h);
+    out.push({ name: `${def.key} draws`, got: error || `${pct(painted)} painted`, want: '> 1.00 %', pass: !error && painted > 0.01 });
     await at(31.3);
     await sleep(def.adaptive ? 0 : 500);
     const b = await grab(), moved = differing(a.rgba, b.rgba, a.w * a.h);
