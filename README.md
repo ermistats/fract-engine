@@ -21,6 +21,7 @@ Most visualisers pick a parameter and wiggle it. Here each musical quantity goes
 | In the music | In the dynamics of z² + c | How it is found |
 |---|---|---|
 | Dominant interval, a ratio *a : b* | Rotation number of the α fixed point: *a* spiral arms | Harmonic sieve → Stern–Brocot → multiplier map |
+| How that interval changes over the track | A path of *c* from bulb to bulb of the Mandelbrot set, through their roots | Viterbi → multiplier of the bulb's cycle, as a power series |
 | Fractal dimension of the loudness curve | Hausdorff dimension of the Julia set | Eigenvalue of the transfer operator, with bounds, solved for c |
 | Accent pattern of a bar, looped | A repelling cycle, whose multiplier is the zoom per loop | Periodic itinerary → pull-back → Newton |
 | Up / down contour of the whole track | One point of the Julia set, which spells the track when iterated | Symbolic coding in arbitrary precision |
@@ -33,6 +34,10 @@ Most visualisers pick a parameter and wiggle it. Here each musical quantity goes
 | ![five arms](docs/img/third.png) | ![nine arms](docs/img/second.png) |
 
 Same groove, different chord. Consonant intervals have small numbers and give few arms.
+
+![A fifth turning into a major third](docs/img/harmony.png)
+
+When the harmony changes, *c* moves to the next interval's bulb the only way that crosses just two bifurcations: here a fifth (3 arms) opens, passes through a loop, and closes as a major third (5 arms) ([how](docs/THEORY.md#following-it-through-the-track)).
 
 The derivations are in [docs/THEORY.md](docs/THEORY.md), the architecture and audio pipeline in [docs/ENGINE.md](docs/ENGINE.md).
 
@@ -92,7 +97,7 @@ $ node cli/main.ts analyze synth:groove
 
 ![Controls, the fractal, and the maths](docs/img/page.png)
 
-Controls on the left: a file or a generated track, ten fractals in two menus, and at the foot the microphone, another tab, and a button to download the picture. The small bar on the picture zooms and turns it, and every new track gets a random palette. Maths on the right, live: the equation being iterated with its current values, the spectrum with the voices found in it, the interval histogram, c on the parameter plane with the ray it was solved on, the critical orbit, dim J against r, the bar and the contour as symbols, and the digits of the track's own point lighting up as the zoom needs them.
+Controls on the left: a file, or any audio you put in `songs/` (ignored by git), ten fractals in two menus, and at the foot one button for the microphone, another tab and downloading the picture. The small bar on the picture zooms and turns it, and every new track gets a random palette. Maths on the right, live: the equation being iterated with its current values, the spectrum with the voices found in it, the interval histogram, c on the parameter plane with the ray it was solved on, the critical orbit, dim J against r, the bar and the contour as symbols, and the digits of the track's own point lighting up as the zoom needs them.
 
 Julia zooms without limit, and **stays on its detail while the music moves c**. Hold **+** to dive: it aims at the nearest point of the set and then follows an address spelled by the track. In the picture above the zoom is 10⁶⁸ and the song is mid-way. The orbit is computed backwards, where errors shrink, so ordinary float64 does it at any depth; big numbers are only used to print the coordinate ([how](docs/THEORY.md#6-a-view-that-follows-c)). At 10¹²⁰⁵ the float32 GPU picture still agrees with the CPU on 99.9 % of the pixels.
 
@@ -113,7 +118,7 @@ The real-time renderers live behind one contract in `src/render/registry.ts`, wi
 
 ## Limits
 
-- **The interval is the strongest one, not "the key".** In dense mixes it can hold as little as 8 % of the harmonic weight. `analyze` prints that share.
+- **The interval is the strongest one, not "the key".** In dense mixes it can hold as little as 8 % of the harmonic weight. `analyze` prints that share. Followed over time, notes played one after the other blur into the same frame, which favours seconds.
 - **Some dimensions are out of reach.** Along the 1/3 ray the peak is about 1.6. Above it the closest set is used and marked as clamped.
 - **The solved dimension is measured, not proved.** Over 32 combinations of ray and target, 40 of 42 measured solutions held up to 0.002 against a finer net, the worst to 0.005. Next to parabolic parameters the measurement does not settle: 5 more solutions came from a cheaper estimate and are marked `approximate`. The bounds are checked at a few thousand points, not everywhere.
 - **Tempo:** on 72 synthetic grooves from 72 to 176 BPM, 52 were read exactly, 6 an octave off and 14 wrong. All 14 were at 150 BPM or faster, with even hi-hats.

@@ -5,6 +5,7 @@
  *   music                                 dynamics of z² + c
  *   ─────────────────────────────────     ─────────────────────────────────────────────────────
  *   dominant interval, a ratio a : b      rotation number (a − b)/a of the α fixed point: a arms
+ *   its changes over the track            a path between those bulbs, through their roots
  *   fractal dimension of loudness         Hausdorff dimension of the Julia set
  *   accent pattern of a bar, looped       a periodic itinerary: its point, period and multiplier
  *   contour of the whole track            a full itinerary: one point per track, readable back
@@ -13,6 +14,7 @@
  */
 import { analyzePcm, ANALYSIS_SR, FPS, higuchiCurve, HOP, type HiguchiCurve } from './audio/analyzer.ts';
 import { analyzeHarmony, type Harmony } from './audio/harmony.ts';
+import { INTERVAL_CLASSES } from './audio/progression.ts';
 import { mfdfa, type Multifractal } from './audio/multifractal.ts';
 import { barPattern, barWord, contourWord, onsetOf, type BarPattern } from './audio/rhythm.ts';
 import { complexityOf } from './core/derive.ts';
@@ -22,6 +24,7 @@ import { lockDimension, scanRay, type DimensionLock, type RayProfile } from './d
 import { depthProfile, encode, periodicPoint, precisionFor, refinePeriodic, type PeriodicPoint } from './dynamics/itinerary.ts';
 import type { FixC } from './dynamics/fixed.ts';
 import { encloseDimension, type Enclosure } from './dynamics/pressure.ts';
+import { Tour } from './dynamics/tour.ts';
 import { juliaSignature, type JuliaSignature } from './render/julia.ts';
 
 /** log₂ of the deepest zoom an address may ask for (the deep engine works in float64 exponents). */
@@ -116,9 +119,19 @@ export function depthAt(iso: Isomorph, t: number): number {
   return depth[i] + (depth[j] - depth[i]) * k * k * (3 - 2 * k);
 }
 
-/** The solved c as a signature for the real-time renderers (Julia and Sculpture read it). */
-export function isomorphSignature(iso: Isomorph): JuliaSignature {
-  return { ...juliaSignature(iso.analysis), theta: TAU * iso.rotation.turns, r: iso.lock.r, param: 'multiplier' };
+/**
+ * The solved c as a signature for the real-time renderers (Julia and Sculpture read it). With
+ * `follow`, Julia moves between the bulbs of the intervals the track dwells on (dynamics/tour.ts)
+ * instead of staying at the one of the whole track.
+ */
+export function isomorphSignature(iso: Isomorph, { follow = false } = {}): JuliaSignature {
+  return { ...juliaSignature(iso.analysis), theta: TAU * iso.rotation.turns, r: iso.lock.r, param: 'multiplier', tour: follow ? tourOf(iso) : null };
+}
+
+/** The path of c through the track's progression; null when no interval was heard. */
+export function tourOf(iso: Isomorph): Tour | null {
+  const { progression } = iso.harmony;
+  return progression.length ? new Tour(progression.map(s => ({ start: s.start, end: s.end, p: INTERVAL_CLASSES[s.cls].p, q: INTERVAL_CLASSES[s.cls].q })), iso.target) : null;
 }
 
 /**

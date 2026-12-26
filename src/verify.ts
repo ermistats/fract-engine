@@ -4,16 +4,19 @@
  */
 import { analyzeHarmony } from './audio/harmony.ts';
 import { mfdfa } from './audio/multifractal.ts';
+import { INTERVAL_CLASSES } from './audio/progression.ts';
 import { cascade, cascadeHurst, dyad, noise, rng } from './audio/synth.ts';
 import { abs, csqrt, mul, type C } from './dynamics/complex.ts';
-import { juliaDimension, lockDimension, ruelle } from './dynamics/dimension.ts';
+import { isConnected, juliaDimension, lockDimension, measureDimension, ruelle } from './dynamics/dimension.ts';
 import { determinantDimension, encloseDimension, type Enclosure } from './dynamics/pressure.ts';
+import { Bulb, restPoint } from './dynamics/component.ts';
 import { DeepView } from './dynamics/deepView.ts';
 import { dragon, foldTurn, partitionLog } from './dynamics/dragon.ts';
 import { toFixed } from './dynamics/fixed.ts';
 import { beta, decode, depthProfile, encode, periodicPoint, precisionFor, refinePeriodic } from './dynamics/itinerary.ts';
 import { DeepJulia, sampleExact } from './dynamics/perturb.ts';
-import { cFromMultiplier, measuredRotation } from './dynamics/rotation.ts';
+import { attractingCycle, cFromMultiplier, measuredRotation } from './dynamics/rotation.ts';
+import { Tour } from './dynamics/tour.ts';
 
 export interface Check {
   group: string;
@@ -181,6 +184,55 @@ export const checks: Record<string, () => Check[]> = {
         expected: '0 wrong counts, distance error < 1e-6', got: `${bad} wrong, ${worst.toExponential(1)}`, pass: bad === 0 && worst < 1e-6,
       };
     });
+  },
+  bulbs: () => {
+    const g = 'Following the harmony';
+    const bulbs = INTERVAL_CLASSES.map(({ p, q }) => new Bulb(p, q));
+    let error = 0, root = 0;
+    for (const b of bulbs) {
+      for (let i = 0; i < 12; i++) {
+        const a = i * 2.399963, m = 0.93 * Math.sqrt((i + 0.5) / 12), cyc = attractingCycle(b.at(m * Math.cos(a), m * Math.sin(a)), 32, 20_000);
+        error = Math.max(error, cyc?.period === b.q ? Math.abs(cyc.multiplier - m) : Infinity);
+      }
+      const e = b.at(1);
+      root = Math.max(root, Math.hypot(e[0] - b.root[0], e[1] - b.root[1]));
+    }
+    /** Periods met along a path of c; '~' (a cycle too slow to settle, next to a bifurcation) is left out. */
+    const periods = (path: C[]): string => {
+      const seen: string[] = [];
+      for (const c of path) {
+        const y = attractingCycle(c, 64, 6000), s = y ? (y.multiplier > 0.98 ? '~' : String(y.period)) : isConnected(c, 20_000) ? '~' : 'escapes';
+        if (s !== '~' && seen[seen.length - 1] !== s) seen.push(s);
+      }
+      return seen.join(' ');
+    };
+    const pairs = [[6, 3], [6, 4], [4, 1], [3, 8], [8, 0], [9, 6], [2, 7], [10, 5], [5, 6], [1, 9]];
+    let clean = 0, straight = 0, big = 0;
+    for (const [i, j] of pairs) {
+      const [a, b] = [INTERVAL_CLASSES[i], INTERVAL_CLASSES[j]];
+      const t = new Tour([{ start: 0, end: 10, p: a.p, q: a.q }, { start: 10, end: 20, p: b.p, q: b.q }], 1.45);
+      // the music at full swing, all the time
+      const at = (k: number) => t.at(8 + k / 40, -0.38 * Math.sin(k * 0.9), 0.84 * Math.sin(k * 1.7));
+      if (periods(Array.from({ length: 161 }, (_, k) => at(k).c)) === `${a.q} 1 ${b.q}`) clean++;
+      for (let k = 0; k < 40; k++) big = Math.max(big, Math.hypot(...(at(k).lambda ?? [0, 0])));
+      const [x, y] = [t.at(0).c, t.at(20).c];
+      const line = periods(Array.from({ length: 161 }, (_, k) => [x[0] + ((y[0] - x[0]) * k) / 160, x[1] + ((y[1] - x[1]) * k) / 160]));
+      if (line.split(' ').length > 3 || line.includes('escapes')) straight++;
+    }
+    let dim = 0;
+    for (const [k, target] of [[6, 1.4], [4, 1.47], [2, 1.55], [9, 1.62]]) {
+      const { lambda } = restPoint(INTERVAL_CLASSES[k].p, INTERVAL_CLASSES[k].q, target);
+      dim = Math.max(dim, Math.abs(measureDimension(bulbs[k].at(lambda), target) - target));
+    }
+    const below = (claim: string, x: number, max: number): Check => ({ group: g, claim, expected: `< ${max}`, got: x.toExponential(1), pass: x < max });
+    return [
+      below('c(λ) in 11 bulbs, |multiplier of the q-cycle| − |λ|, largest', error, 1e-8),
+      below('the series at λ = 1 against the root e^{2πi·p/q}, largest', root, 1e-12),
+      exact(g, 'changes of interval that cross two bifurcations and no more, of 10', '10', String(clean)),
+      ((n: number): Check => ({ group: g, claim: 'control: a straight line crosses more, of 10', expected: '> 5', got: String(n), pass: n > 5 }))(straight),
+      { group: g, claim: 'largest |λ| with the music at full swing', expected: '< 0.92', got: big.toFixed(3), pass: big < 0.92 },
+      below('dim J at four rest points against the target, largest error', dim, 0.003),
+    ];
   },
   view: () => {
     const g = 'A view that follows c, in float64';

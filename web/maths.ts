@@ -1,6 +1,7 @@
 /** The right-hand panel: what the engine measured, what it solved, and what it is doing right now. */
 import { FPS } from '../src/audio/analyzer.ts';
 import { SpectrumProbe, type Voice } from '../src/audio/harmony.ts';
+import { INTERVAL_CLASSES } from '../src/audio/progression.ts';
 import type { LiveFeed } from '../src/audio/live.ts';
 import { usableBpm } from '../src/audio/rhythm.ts';
 import type { Palette } from '../src/core/palettes.ts';
@@ -15,7 +16,7 @@ import { juliaC, juliaSignature, type JuliaSignature } from '../src/render/julia
 import {
   flameSignature, lyapunovPattern, newtonSignature, profileOf, qjuliaC, qjuliaSong, treeDepth, type StageSignal,
 } from '../src/render/index.ts';
-import { DEEP_VIEW, EQUATIONS } from './formulas.ts';
+import { BULB, DEEP_VIEW, EQUATIONS } from './formulas.ts';
 import { complex, INK, mmss, noteName, Plot } from './plot.ts';
 
 export interface PanelTrack { iso: Isomorph; pcm: Float32Array }
@@ -124,6 +125,8 @@ export class MathsPanel {
   private readonly specRows: Rows;
   private readonly hist: Plot;
   private readonly harmRows: Rows;
+  private readonly dwell: Plot;
+  private readonly dwellRows: Rows;
   private readonly plane: Plot;
   private readonly loupe: Plot;
   private readonly planeRows: Rows;
@@ -144,6 +147,8 @@ export class MathsPanel {
   private loupeImg: HTMLCanvasElement | null = null;
   private loupeWin = { cx: 0, cy: 0, half: 1 };
   private path: Float32Array = new Float32Array(0);
+  /** Where c rests in each segment of the harmony, when it follows it. */
+  private rests: C[] = [];
   private re = '';
   private im = '';
   private lit = -1;
@@ -192,7 +197,12 @@ export class MathsPanel {
     this.hist = new Plot(b, 116, 'Histogram of intervals in cents');
     this.harmRows = new Rows(b);
 
-    b = sec('Parameter plane', 'Where c lives. The ray is every c with this rotation number; circles are the points on it with the track’s dimension. The path is c over the whole track.', false);
+    b = sec('Harmony over time', 'Votes for each interval every two seconds, and the sequence that explains them with the fewest changes. Each interval a:b is the bulb (a − b)/a of the Mandelbrot set. c is placed in it by the multiplier λ of its cycle, so the music cannot push it out, and it changes bulbs through their two roots.', true);
+    b.insertAdjacentHTML('beforeend', `<div class="eq">${BULB.join('')}</div>`);
+    this.dwell = new Plot(b, 11 * 11 + 16, 'Interval votes over the track and the decoded sequence');
+    this.dwellRows = new Rows(b);
+
+    b = sec('Parameter plane', 'Where c lives. Circles are the solved points, the path is c over the whole track. Dotted: every c with the whole track’s rotation number.', false);
     this.plane = new Plot(b, 226, 'The Mandelbrot set with the ray and the current c');
     this.loupe = new Plot(b, 226, 'Magnified: the path of c, the solutions and the current c');
     this.planeRows = new Rows(b);
@@ -258,24 +268,27 @@ export class MathsPanel {
       this.bits.forEach((e, i) => { e.textContent = String(track.iso.word[i]); e.className = track.iso.word[i] ? 'one' : ''; });
     }
     this.path = this.pathOfC();
+    const tour = this.sig?.tour;
+    this.rests = tour ? tour.stops.map(s => tour.at((s.start + s.end) / 2).c) : [];
     this.loupeImg = null;
     this.stale();
   }
 
   private stale(): void {
-    for (const p of [this.path40, this.lanes, this.spec, this.hist, this.plane, this.loupe, this.orbit, this.dimPlot, this.higPlot, this.tape, this.dive, this.dial]) p.dirty = true;
+    for (const p of [this.path40, this.lanes, this.spec, this.hist, this.dwell, this.plane, this.loupe, this.orbit, this.dimPlot, this.higPlot, this.tape, this.dive, this.dial]) p.dirty = true;
   }
 
   /** c over the track in 400 bins of mean loudness and brightness. */
   private pathOfC(): Float32Array {
     const a = this.analysis, s = this.sig;
     if (!a || !s) return new Float32Array(0);
-    const { amp, freq } = a.features, N = Math.min(400, amp.length), out = new Float32Array(2 * N);
+    // changes of bulb take seconds: more bins when there are any
+    const { amp, freq } = a.features, N = Math.min(s.tour ? 2400 : 400, amp.length), out = new Float32Array(2 * N);
     for (let k = 0; k < N; k++) {
       const i0 = Math.floor((k * amp.length) / N), i1 = Math.max(i0 + 1, Math.floor(((k + 1) * amp.length) / N));
       let x = 0, y = 0;
       for (let i = i0; i < i1; i++) { x += amp[i]; y += freq[i]; }
-      const c = juliaC(s, { amp: x / (i1 - i0), freq: y / (i1 - i0), pulse: 0 });
+      const c = juliaC(s, { amp: x / (i1 - i0), freq: y / (i1 - i0), pulse: 0, time: (i0 + i1) / 2 / FPS });
       out[2 * k] = c[0];
       out[2 * k + 1] = c[1];
     }
@@ -288,7 +301,7 @@ export class MathsPanel {
     if (this.style === 'julia' && fr.signal?.c) return fr.signal.c;
     const s = this.sig, g = fr.signal;
     if (!s) return fr.signal?.c ?? null;
-    return g ? juliaC(s, g) : juliaC(s, { amp: s.meanAmp, freq: s.meanFreq, pulse: 0 });
+    return g ? juliaC(s, g) : juliaC(s, { amp: s.meanAmp, freq: s.meanFreq, pulse: 0, time: fr.t });
   }
 
   frame(fr: PanelFrame): void {
@@ -304,6 +317,7 @@ export class MathsPanel {
     if (!tr) return;
     if (on(this.spec)) this.drawSpectrum(fr);
     if (this.hist.dirty) this.drawHistogram();
+    if (on(this.dwell)) this.drawDwell(fr.t);
     if (c && on(this.dimPlot)) this.drawDimension(c);
     if (this.higPlot.dirty) this.drawHiguchi();
     if (on(this.tape)) this.drawTape(fr.t);
@@ -319,7 +333,16 @@ export class MathsPanel {
     switch (this.style) {
       case 'julia': {
         if (!c) return [['c', 'listening…']];
-        const w = multiplierOf(c);
+        const w = multiplierOf(c), at = s?.tour?.at(fr.t ?? 0);
+        if (s?.tour && at) {
+          const stop = s.tour.stops[at.stop];
+          return [
+            ['c', complex(c[0], c[1])],
+            ['bulb', at.lambda ? `${stop.p}/${stop.q}, ${stop.q} arms` : `changing to ${stop.p}/${stop.q}`],
+            ['λ at rest', f(stop.lambda, 4)],
+            ['dim J at rest / track', `${f(stop.dim, 4)}${stop.clamped ? ' (nearest)' : ''} / ${f(iso!.target, 4)}`],
+          ];
+        }
         return [
           ['c', complex(c[0], c[1])],
           ['r = |f′(α)|', f(w.r, 5)],
@@ -540,6 +563,38 @@ export class MathsPanel {
     p.line(0, 14 + H + 0.5, p.w, 14 + H + 0.5, INK.line2);
   }
 
+  private drawDwell(t: number | null): void {
+    const p = this.dwell, { harmony, analysis } = this.track!.iso, { votes, windowSec, progression } = harmony;
+    const now = progression.find(s => (t ?? 0) < s.end) ?? progression[progression.length - 1];
+    const k = now && INTERVAL_CLASSES[now.cls];
+    this.dwellRows.set([
+      ['now', now ? `${k.a}:${k.b}, ${(now.share * 100).toFixed(0)} % of the votes` : 'no interval heard'],
+      ['until', now ? `${mmss(now.end)}, segment ${progression.indexOf(now) + 1} of ${progression.length}` : '–'],
+    ]);
+    if (!p.begin()) return;
+    const x0 = 34, W = p.w - x0, h = 11, X = (s: number) => x0 + (s / analysis.stats.duration) * W, Y = (c: number) => (10 - c) * h;
+    p.g.fillStyle = INK.text;
+    votes.forEach((v, i) => {
+      const sum = v.reduce((a, b) => a + b, 0);
+      if (!(sum > 0)) return;
+      v.forEach((x, c) => { p.g.globalAlpha = Math.min(0.5, (0.9 * x) / sum); p.g.fillRect(X(i * windowSec), Y(c), Math.max(1, (windowSec / analysis.stats.duration) * W), h - 1); });
+    });
+    p.g.globalAlpha = 1;
+    INTERVAL_CLASSES.forEach((c, i) => p.text(`${c.a}:${c.b}`, x0 - 5, Y(i) + h - 2, now?.cls === i ? INK.text : INK.text3, 'right'));
+    let last: number | null = null;
+    for (const s of progression) {
+      const y = Y(s.cls) + h / 2 - 0.5, a = X(s.start), b = Math.min(p.w, X(s.end));
+      if (last !== null) p.line(a, last, a, y, this.accent);
+      p.g.lineWidth = 2;
+      p.line(a, y, b, y, this.accent);
+      p.g.lineWidth = 1;
+      last = y;
+    }
+    p.line(X(t ?? 0), 0, X(t ?? 0), 11 * h, INK.text);
+    p.text('0:00', x0, p.h - 3);
+    p.text(mmss(analysis.stats.duration), p.w, p.h - 3, INK.text3, 'right');
+  }
+
   /** The ray, its solutions and c on either view of the parameter plane. */
   private overlay(p: Plot, X: (re: number) => number, Y: (im: number) => number, c: C): void {
     const iso = this.track?.iso;
@@ -548,7 +603,8 @@ export class MathsPanel {
       p.g.setLineDash([2, 3]);
       p.path(pts.length, i => X(pts[i][0]), i => Y(pts[i][1]), INK.text3, 1);
       p.g.setLineDash([]);
-      for (const l of iso.locks) p.dot(X(l.c[0]), Y(l.c[1]), l === iso.lock ? 5 : 3.5, l === iso.lock ? INK.text : INK.text3, true);
+      if (this.rests.length) for (const r of this.rests) p.dot(X(r[0]), Y(r[1]), 3.5, INK.text, true);
+      else for (const l of iso.locks) p.dot(X(l.c[0]), Y(l.c[1]), l === iso.lock ? 5 : 3.5, l === iso.lock ? INK.text : INK.text3, true);
     }
     p.dot(X(c[0]), Y(c[1]), 3, this.accent);
   }
@@ -577,7 +633,7 @@ export class MathsPanel {
   private window() {
     const iso = this.track?.iso;
     const pts = [...this.path];
-    if (iso && this.solved) pts.push(...iso.lock.c);
+    if (iso && this.solved && !this.rests.length) pts.push(...iso.lock.c);
     if (!pts.length) return { cx: -0.2, cy: 0.6, half: 0.45 };
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let i = 0; i < pts.length; i += 2) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); y0 = Math.min(y0, pts[i + 1]); y1 = Math.max(y1, pts[i + 1]); }
@@ -675,7 +731,7 @@ export class MathsPanel {
     p.path(iso.profile.r.length, i => X(iso.profile.r[i]), i => Y(iso.profile.dim[i]), INK.text);
     p.g.restore();
     for (const l of iso.locks) p.dot(X(l.r), Y(l.dim), l === iso.lock ? 4 : 3, l === iso.lock ? INK.text : INK.text3, true);
-    if (this.solved) { const r = Math.max(1, Math.min(1.9, multiplierOf(c).r)); p.line(X(r), y0, X(r), y1, this.accent); }
+    if (this.solved && !this.rests.length) { const r = Math.max(1, Math.min(1.9, multiplierOf(c).r)); p.line(X(r), y0, X(r), y1, this.accent); }
   }
 
   private drawHiguchi(): void {

@@ -20,6 +20,11 @@ export const DEEP_VIEW = [
   math(sub(i('Z'), i('k')), o('='), o('±'), `<msqrt>${row(sub(i('Z'), row(i('k'), o('+'), n(1))), o('−'), i('c'))}</msqrt>`, o(','), i('σ'), o('='), i('s'), under(o('∏'), row(i('k'), o('&lt;'), i('K'))), n(2), sub(i('Z'), i('k'))),
 ];
 
+/** How c is placed when it follows the harmony. */
+export const BULB = [
+  math(subsup(i('f'), i('c'), i('q')), par(i('z')), o('='), i('z'), o(','), sup(par(subsup(i('f'), i('c'), i('q'))), o('′')), par(i('z')), o('='), i('λ'), o(','), abs(i('λ')), o('&lt;'), n(1)),
+];
+
 export const EQUATIONS: Record<FractalType, { eq: string[]; why: string }> = {
   julia: {
     eq: [
@@ -27,7 +32,7 @@ export const EQUATIONS: Record<FractalType, { eq: string[]; why: string }> = {
       math(i('c'), o('='), frac(i('w'), n(2)), o('−'), frac(sup(i('w'), n(2)), n(4)), o(','), i('w'), o('='), i('r'), eip, o('='), sup(i('f'), o('′')), par(i('α'))),
       math(sub(i('dim'), i('H')), i('J'), par(i('c')), o('='), sub(i('D'), t('track'))),
     ],
-    why: 'The angle ρ comes from the interval and r from the dimension. Brightness and loudness then move w around that solution.',
+    why: 'The angle ρ comes from the interval, the distance from the cardioid from the dimension. Brightness and loudness then move c around that solution.',
   },
   loop: {
     eq: [
