@@ -41,3 +41,15 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+
+  gpu: # the shaders, in the runner's Chrome with software GL
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run test:gpu

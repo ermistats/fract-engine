@@ -10,6 +10,7 @@
   "bin": { "fract": "./cli/main.ts" },
   "scripts": {
     "test": "node --test --test-concurrency=8 'test/*.test.ts'",
+    "test:gpu": "node test/gpu/run.ts",
     "check": "tsc --noEmit",
     "verify": "node cli/main.ts verify",
     "web": "vite web",

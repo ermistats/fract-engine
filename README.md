@@ -126,6 +126,7 @@ The real-time renderers live behind one contract in `src/render/registry.ts`, wi
 npm install      # typescript, vite and node types, for checking and the web page only
 npm test
 npm run check    # types
+npm run test:gpu # the shaders against the CPU engine, in headless Chrome with software GL
 ```
 
 ## Licence
