@@ -1,0 +1,131 @@
+# Theory
+
+Throughout, f(z) = z² + c, J is its Julia set, M the Mandelbrot set, and fⁿ the n-th iterate.
+
+## 1. An interval is a rotation number
+
+The α fixed point satisfies z = z² + c. Writing its multiplier f′(α) = 2α as w gives α = w/2 and
+
+    c(w) = w/2 − w²/4 .                                                                    (1)
+
+|w| = 1 is the boundary of the main cardioid, and w = e^{2πiρ} means f turns its neighbourhood of α by ρ of a turn per step. At a rational ρ = p/q the q-th iterate is tangent to the identity there: q petals meet at α, and just outside (|w| slightly above 1) the critical orbit is captured by an attracting cycle of period q whose points are permuted around α as a rotation by p/q. That is what the eye reads as a set with q arms.
+
+Two tones a : b are in the same situation. The slower one completes b/a of a cycle for every cycle of the faster one, so relative to it the phase returns after a steps, having turned by −b/a ≡ (a − b)/a (mod 1). So
+
+    ratio a : b   →   ρ = (a − b)/a ,   q = a arms.                                        (2)
+
+Conjugating c mirrors J and sends ρ to 1 − ρ, so the choice of sign is only a choice of half-plane.
+
+| Interval | Ratio | ρ | Arms |
+|---|---|---|---|
+| fifth | 3 : 2 | 1/3 | 3 |
+| fourth | 4 : 3 | 1/4 | 4 |
+| major third | 5 : 4 | 1/5 | 5 |
+| major sixth | 5 : 3 | 2/5 | 5 |
+| minor third | 6 : 5 | 1/6 | 6 |
+| tritone | 7 : 5 | 2/7 | 7 |
+| major second | 9 : 8 | 1/9 | 9 |
+| minor second | 16 : 15 | 1/16 | 16 |
+
+**From sound to a : b.** Spectral peaks of one note already stand in the ratios 2 : 1, 3 : 2, 4 : 3. `audio/harmony.ts` therefore takes the most salient fundamental, deletes its harmonics, and repeats, so only intervals *between* notes are counted. Their modal value, in cents, is widened to ±18 cents and handed to the Stern–Brocot tree: the first node inside a window is the fraction with the smallest numerator and denominator there. Equal temperament is up to 17.5 cents away from the ratios above, which is what sets the width.
+
+`rotation.ts` measures ρ back from the dynamics (the cyclic order of the critical cycle around α). It does not reuse (1), so the check is a real one.
+
+## 2. The set has the dimension of the sound
+
+Higuchi's method gives the loudness curve a fractal dimension D ∈ [1, 2]. We look for c on the ray arg w = 2πρ with
+
+    dim_H J(c) = D .                                                                       (3)
+
+**Forward problem.** For expanding f, Bowen's formula says dim_H J is the zero of the pressure P(−s log|f′|), and
+
+    P(s) = lim (1/n) log Σ_{fⁿ(y) = x} |(fⁿ)′(y)|^{−s} .                                   (4)
+
+Truncating (4) at a fixed n is the textbook route, and it fails exactly where the pictures are good. Near ∂M some branches have contracted by 2²⁰ while others, trapped near α, have barely moved; successive estimates oscillate with the period of the nearest cycle. For the rabbit, n = 8, 12, 16, 18 gave 1.193, 1.491, 1.377, 1.449.
+
+`dimension.ts` cuts the preimage tree by scale:
+
+    𝓛(T) = { y : |(fⁿ)′(y)| > T for the first time along its branch } ,
+    F_T(s) = Σ_{y ∈ 𝓛(T)} |(fⁿ)′(y)|^{−s} .                                               (5)
+
+𝓛(T) covers J by pieces of size comparable to 1/T. By bounded distortion F_T(s) is bounded above and below uniformly in T if and only if s = dim J. One walk of the tree collects 𝓛(T) for every octave of T, and the estimate is the s for which the regression of log F_T(s) on log T has slope zero. Each term keeps its own overshoot past T, which matters: for c = 0 all derivatives are powers of two, and a plain count N(T) would jump instead of scaling. With T from 2⁷ to 2¹⁵ the rabbit comes out at 1.3923 (published: 1.3934).
+
+**Inverse problem.** Along a ray at p/q, the dimension rises from 1 inside the cardioid, climbs through the limb attached at p/q, peaks near ∂M and then falls to 0 as J disperses. A target below the peak is therefore usually met twice, once by a connected set and once by a Cantor set. `lockDimension` scans r = |w| over (1, 1.9] and returns every crossing; the app prefers a connected one. If D is above the peak the closest parameter is returned with `clamped: true`.
+
+A cover fine enough to trust has about 2²¹ pieces, too many to bisect with. A coarse one is cheap but biased by up to a few hundredths. Its bias varies slowly with r, though, so the solver corrects the defect: solve with the coarse cover, measure the result with the fine one, shift the coarse target by the difference, and solve again. The `dim` it reports is that fine measurement, never the target repeated.
+
+The solution is tested with an unrelated method: a box count of J, with boxes accepted by the distance estimate |z| log|z| / |(fⁿ)′|. For targets 1.40, 1.55 and 1.60 it reads 1.405, 1.552 and 1.601.
+
+## 3. A track is a point
+
+f has two inverse branches, g₀(z) = +√(z − c) and g₁ = −g₀ with the principal root. Every bit string picks a point
+
+    z(b) = g_{b₀} ∘ g_{b₁} ∘ … ∘ g_{b_{N−1}}(β) ,      b_k = [ f^k(z) lies in the left half-plane ] .    (6)
+
+The second half of (6) reads the bits back. The track supplies one bit per eighth note: is this slot brighter than the last? (A Parsons code of the spectral centroid, so it needs no melody.)
+
+Going forward multiplies an error by |(f^k)′(z)|, so reading N symbols needs log₂|(f^N)′(z)| bits, about one per symbol here. A 1000-symbol track needs 1095 bits. In float64 the decoder makes its first mistake after about 53 symbols, and the test suite checks that it does. All arithmetic is fixed point on `BigInt`.
+
+Zooming in on z(b) with magnification |(f^k)′(z)| shows a conformal copy of J around f^k(z) (Koebe distortion), so the dive reads the track one symbol at a time. It also means that a deep zoom contains nothing that is absent at the surface: only the *path* is particular to the track.
+
+The partition into half-planes is not Markov. Coding and decoding are exact regardless, but two tracks with the same opening are not guaranteed to be neighbours if the branch cut separates them.
+
+## 4. A loop is an endless zoom
+
+Repeat one bar's accents, w = b₀…b₇, forever. Then z = z(w^∞) satisfies f^p(z) = z: a repelling cycle with multiplier Λ = (f^p)′(z), |Λ| > 1. By Koenigs' theorem there is a chart φ near z with φ ∘ f^p = Λφ and φ′(z) = 1. J is invariant under f, so in that chart it is invariant under multiplication by Λ:
+
+    J − z   ≈   Λ · (J − z)      at small scales, with error O(scale).                     (7)
+
+A camera that zooms by |Λ| and turns back by arg Λ in one bar ends on the frame it began with. Played in a cycle, it never arrives and never runs out of precision. The app does this at scale 1e-10, where the error in (7) is far below a pixel. (The colours use distance only, because iteration counts shift by p each time round.)
+
+The pull-back of a word sometimes crosses the branch cut and closes only after m > 1 readings. The point then has period m·|w| and the zoom repeats every m bars; `10101010` does this at many parameters.
+
+## 5. Deep zoom at a fixed c
+
+A pixel is z = Z + δ, with Z the arbitrary-precision orbit of the centre rounded to float64:
+
+    δ ← 2Zδ + δ² .                                                                         (8)
+
+This is perturbation theory as used for the Mandelbrot set. Two things change when c is the same for every pixel.
+
+**Blocks are linear.** The Mandelbrot recurrence has a third term δc, so a block of steps is bivariate, δ ← Aδ + Bδc. Here B vanishes. A block is one complex number A = Π 2Z_k with one radius, inside which dropping δ² costs less than 2⁻⁴⁶ relative:
+
+    A₁₂ = A₂A₁ ,      R₁₂ = min( R₁ , R₂ / |A₁| ) .                                        (9)
+
+The same A advances the derivative needed for the distance estimate.
+
+**Rebasing needs a second orbit.** When |Z + δ| < |δ| the two terms of (8) nearly cancel and δ loses its digits. For the Mandelbrot set the remedy (Zhuoran, 2021) is to restart the pixel at index 0 of the same reference, which works because that reference begins at the critical point 0. A Julia reference begins at the view centre. So a second reference is kept, the critical orbit 0, c, c² + c, …, and the pixel continues on it with δ = z.
+
+Measured on an Apple M4 Pro, one thread, c = c(1.02·e^{2πi/3}), a view with interior:
+
+| Zoom | Reference orbit | Per pixel | Without blocks | Exact arithmetic | Speed-up over exact |
+|---|---|---|---|---|---|
+| 1e12 | 3 ms | 3.5 µs | 3.9 µs | 350 µs | 100× |
+| 1e100 | 6 ms | 4.7 µs | 18 µs | 2.5 ms | 540× |
+| 1e259 | 59 ms | 3.8 µs | 32 µs | 11.0 ms | 2890× |
+
+On short orbits the blocks cost more than they save, so they are switched off below 128 steps. The limit is float64's exponent: pixels below 1e-285 are not supported.
+
+## 6. Time folded into area
+
+Edge k of the Heighway dragon turns by the k-th term of the paper-folding sequence. No edge is walked twice, so giving each edge the lattice cell at its midpoint is a bijection between 2ⁿ time slices and 2ⁿ unit cells. Three consequences:
+
+- Neighbours in time are neighbours in the plane.
+- A dyadic span of time is a dragon again. Halving the track gives two copies at 1/√2 scale, so sections that repeat at dyadic positions print congruent patches.
+- Cell mass equals slice mass. Every dyadic partition sum Σμ^q is the same in both domains, and with it τ(q) and the singularity spectrum f(α).
+
+## 7. Scaling of the loudness
+
+`audio/multifractal.ts` is MF-DFA with linear detrending. It reproduces h(q) of the binomial cascade and h = ½ for white noise within the tolerances in [VALIDATION.md](VALIDATION.md). On three real tracks the fits were *not* clean power laws (R² between 0.970 and 0.975), because a steady beat singles out one time scale. So nothing is solved from it, and `analyze` prints the fit next to the exponent.
+
+## References
+
+- R. Bowen, *Hausdorff dimension of quasi-circles*, Publ. Math. IHÉS 50 (1979).
+- D. Ruelle, *Repellers for real analytic maps*, Ergodic Theory Dynam. Systems 2 (1982). The expansion 1 + |c|²/(4 ln 2).
+- C. McMullen, *Hausdorff dimension and conformal dynamics III: Computation of dimension*, Amer. J. Math. 120 (1998). The reference values.
+- J. Milnor, *Dynamics in One Complex Variable*. Multipliers, Koenigs linearisation, parabolic points.
+- T. Higuchi, *Approach to an irregular time series on the basis of the fractal theory*, Physica D 31 (1988).
+- J. W. Kantelhardt et al., *Multifractal detrended fluctuation analysis of nonstationary time series*, Physica A 316 (2002).
+- Zhuoran, rebasing for perturbation, fractalforums.org (2021).
+- J. C. Hart, D. J. Sandin, L. H. Kauffman, *Ray tracing deterministic 3-D fractals*, SIGGRAPH 1989. The quaternion renderer.
+- S. Draves, E. Reckase, *The fractal flame algorithm* (2003).

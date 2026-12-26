@@ -1,0 +1,118 @@
+# fract-engine
+
+Music in, dynamical systems out. The engine analyses a track and then **solves** for a Julia set whose invariants match it, instead of mapping loudness to a colour or pitch to a slider. There is no site and almost no interface: a TypeScript library, a terminal app, and seven WebGL2 / Canvas2D renderers with a bare test page.
+
+No runtime dependencies. Node ≥ 22.18 runs the TypeScript as it is; there is no build step.
+
+```sh
+git clone https://github.com/ermistats/fract-engine && cd fract-engine
+node cli/main.ts play song.mp3          # needs ffmpeg for anything but .wav
+node cli/main.ts play synth:groove      # no file at hand
+```
+
+![A bar of rhythm as an endless zoom](docs/img/loop.gif)
+
+*The bar `11010010` as a repelling cycle of z² + c. One bar zooms in 1304× and lands on the picture it started from.*
+
+## The idea
+
+Most visualisers pick a parameter and wiggle it. Here each musical quantity goes to the dynamical quantity of the same kind, and the equation is solved for it.
+
+| In the music | In the dynamics of z² + c | How it is found |
+|---|---|---|
+| Dominant interval, a ratio *a : b* | Rotation number of the α fixed point: *a* spiral arms | Harmonic sieve → Stern–Brocot → multiplier map |
+| Fractal dimension of the loudness curve | Hausdorff dimension of the Julia set | Bowen's formula on a scale-cut cover, solved for c |
+| Accent pattern of a bar, looped | A repelling cycle, whose multiplier is the zoom per loop | Periodic itinerary → pull-back → Newton |
+| Up / down contour of the whole track | One point of the Julia set, which spells the track when iterated | Symbolic coding in arbitrary precision |
+| The track's energy over time | The same measure on the plane | Heighway dragon as a measure-preserving fold |
+
+| Fifth, 3 : 2 | Fourth, 4 : 3 |
+|---|---|
+| ![three arms](docs/img/fifth.png) | ![four arms](docs/img/fourth.png) |
+| **Major third, 5 : 4** | **Major second, 9 : 8** |
+| ![five arms](docs/img/third.png) | ![nine arms](docs/img/second.png) |
+
+Same groove, different chord. Consonant intervals have small numbers and give few arms.
+
+The derivations are in [docs/THEORY.md](docs/THEORY.md), the architecture and audio pipeline in [docs/ENGINE.md](docs/ENGINE.md).
+
+## Does it hold up?
+
+`node cli/main.ts verify` checks every claim against a closed form, a published value or a slower exact computation. A selection (all of it: [docs/VALIDATION.md](docs/VALIDATION.md)):
+
+| Check | Reference | Measured |
+|---|---|---|
+| dim J(−1) | 1.2683 (McMullen) | 1.2682 |
+| dim J of the rabbit | 1.3934 (McMullen) | 1.3923 |
+| Sets solved for dimensions 1.40, 1.55 and 1.60, by an independent box count | 1.40, 1.55, 1.60 | 1.405, 1.552, 1.601 |
+| 1000 symbols stored in one point and read back | 0 errors | 0 errors |
+| Deep zoom at 1e259 against exact arithmetic, 200 pixels | 0 wrong iteration counts | 0 |
+| Self-similarity of a looped bar, distance ratio against \|Λ\| | 0 error | below 1e-9 |
+
+## Terminal app
+
+```
+fract play    <track> [--engine julia|loop|address|dragon] [--mute] [--from s]
+fract analyze <track> [--json]
+fract render  <track> [--engine …] [--at s] [--size 1200x900] [--out file.png]
+fract verify  [group …]
+```
+
+(`npm link` gives you the `fract` command; otherwise `node cli/main.ts`.)
+
+While playing: `1`–`4` switch engine, space pauses, ←/→ seek (with ffplay), `q` quits.
+
+| Engine | What you see |
+|---|---|
+| `julia` | The solved set, breathing around its solution with brightness and loudness |
+| `loop` | The bar as an endless zoom, one turn of the loop per pass |
+| `address` | A dive to the track's own point, one symbol per eighth note. A 138-second song at 130 BPM ends at 1e189× |
+| `dragon` | The whole track folded onto the Heighway dragon, with a playhead |
+
+![A track on its dragon](docs/img/dragon.png)
+
+*`dragon`: 49 seconds of music, 2¹⁸ slices of time, one cell each. Brightness is loudness, colour is the spectral centroid. The dark arm at the top right is the track's quiet opening.*
+
+```
+$ node cli/main.ts analyze synth:groove
+
+  interval        694 cents ≈ 3/2 (+7.6), 22 % of the harmony
+    → rotation    α turns by 1/3 (Stern–Brocot RL): 3 arms
+  loudness curve  fractal dimension 1.4027
+    → Julia set   dim_H = 1.4033 at |f′(α)| = 1.1312, connected
+    → c           -0.122848001678 + 0.766877360658i
+  bar             11010010 (contrast 1.00)
+    → cycle       period 8, |Λ| = 1303.62
+```
+
+## Library
+
+```ts
+import { isomorph, juliaDimension, lockDimension, DeepJulia } from './src/index.ts';
+
+const iso = isomorph(pcm);                        // Float32Array, mono, 22 050 Hz
+iso.lock.c;                                       // the solved constant
+juliaDimension([-1, 0]).dim;                      // 1.268 (published: 1.2683)
+lockDimension(1 / 3, 1.4);                        // every c on that ray with dimension 1.4
+```
+
+The real-time renderers (Julia, tree, walk, flame, Newton, Lyapunov, quaternion Julia) live behind one contract in `src/render/registry.ts`, with a framework-free host in `src/render/stage.ts`. `npm install && npm run web` opens a bare page that draws them from a file or the microphone.
+
+## Limits
+
+- **The interval is the strongest one, not "the key".** In dense mixes it can hold as little as 8 % of the harmonic weight. `analyze` prints that share.
+- **Some dimensions are out of reach.** Along the 1/3 ray the peak is about 1.6. Above it the closest set is used and marked as clamped.
+- **The solved dimension is approximate.** Against a finer cover, 10 of 13 solved sets were within 0.005 of the target and the worst was off by 0.014, next to a parabolic parameter. The forward estimate at `t2: 15` matches published values to about 0.001.
+- **Tempo:** on 72 synthetic grooves from 72 to 176 BPM, 52 were read exactly, 6 an octave off and 14 wrong. All 14 were at 150 BPM or faster, with even hi-hats.
+- **Loudness is not a clean power law.** On three real tracks the log–log fits reached only R² ≈ 0.97: a steady beat has a preferred scale. The dimension is a well-defined estimate, not proof that the curve is a fractal.
+- **"New" means new here.** A short search found music visualisers that steer Julia sets, but none that solve for these invariants. That was a web search, not a literature review.
+
+## Development
+
+```sh
+npm install      # typescript, vite and node types, for checking and the web page only
+npm test         # 65 tests, about 5 s
+npm run check    # types
+```
+
+No licence has been chosen yet, so all rights are reserved for now.

@@ -1,0 +1,230 @@
+/**
+ * Self-checks: every claim the engine makes, against a closed form, a published value or a slower
+ * exact computation. The test suite asserts them; `fract verify` prints them.
+ */
+import { analyzeHarmony } from './audio/harmony.ts';
+import { mfdfa } from './audio/multifractal.ts';
+import { cascade, cascadeHurst, dyad, noise, rng } from './audio/synth.ts';
+import { abs, csqrt, mul, type C } from './dynamics/complex.ts';
+import { juliaDimension, lockDimension, ruelle } from './dynamics/dimension.ts';
+import { dragon, foldTurn, partitionLog } from './dynamics/dragon.ts';
+import { toFixed } from './dynamics/fixed.ts';
+import { beta, decode, depthProfile, encode, periodicPoint, precisionFor, refinePeriodic } from './dynamics/itinerary.ts';
+import { DeepJulia, sampleExact } from './dynamics/perturb.ts';
+import { cFromMultiplier, measuredRotation } from './dynamics/rotation.ts';
+
+export interface Check {
+  group: string;
+  claim: string;
+  expected: string;
+  got: string;
+  pass: boolean;
+}
+
+const near = (group: string, claim: string, want: number, got: number, tol: number, digits = 4): Check => ({
+  group, claim, expected: `${want.toFixed(digits)} ± ${tol}`, got: got.toFixed(digits), pass: Math.abs(got - want) <= tol,
+});
+const exact = (group: string, claim: string, expected: string, got: string): Check => ({ group, claim, expected, got, pass: expected === got });
+
+/**
+ * Bowen's formula from preimage sums at a fixed depth: the s with Σ|(fⁿ)'|⁻ˢ = Σ|(fⁿ⁻¹)'|⁻ˢ. Useless
+ * near the Mandelbrot set, but it converges exponentially far from it, and so checks the cover there.
+ */
+function preimageDimension(c: C, n: number): number {
+  let pts: C[] = [beta(c)], L = [0], before = L;
+  for (let k = 0; k < n; k++) {
+    const np: C[] = [], nl: number[] = [];
+    pts.forEach((z, i) => {
+      const [a, b] = csqrt(z[0] - c[0], z[1] - c[1]);
+      const l = L[i] + Math.log(2 * Math.hypot(a, b));
+      np.push([a, b], [-a, -b]);
+      nl.push(l, l);
+    });
+    before = L; pts = np; L = nl;
+  }
+  const sum = (x: number[], s: number) => x.reduce((t, l) => t + Math.exp(-s * l), 0);
+  let lo = 0, hi = 2;
+  for (let i = 0; i < 50; i++) { const s = (lo + hi) / 2; if (sum(L, s) > sum(before, s)) lo = s; else hi = s; }
+  return (lo + hi) / 2;
+}
+
+/** Dimension of J from a second, unrelated method: boxes met by J, decided by the distance estimate. */
+export function boxDimension(c: C, lo = 6, hi = 10): number {
+  const e = new DeepJulia(c, { re: 0n, im: 0n, bits: 64 }, 4000);
+  const x: number[] = [], y: number[] = [];
+  const R = 1.7;
+  for (let k = lo; k <= hi; k++) {
+    const g = 2 ** k, s = (2 * R) / g;
+    let n = 0;
+    for (let j = 0; j < g / 2; j++) { // J = −J: half the plane
+      for (let i = 0; i < g; i++) {
+        const o = e.sample(-R + (i + 0.5) * s, -R + (j + 0.5) * s);
+        // |z|·log|z|/|dz| lies between half and twice the true distance
+        if (o.escaped ? o.de < s / 2 : !o.interior) n++;
+      }
+    }
+    x.push(k * Math.LN2);
+    y.push(Math.log(n));
+  }
+  const m = x.length, sx = x.reduce((a, b) => a + b), sy = y.reduce((a, b) => a + b);
+  const sxy = x.reduce((a, v, i) => a + v * y[i], 0), sxx = x.reduce((a, v) => a + v * v, 0);
+  return (m * sxy - sx * sy) / (m * sxx - sx * sx);
+}
+
+export const checks: Record<string, () => Check[]> = {
+  dimension: () => {
+    const g = 'Hausdorff dimension of J(c)';
+    const at = (c: C, t2: number) => juliaDimension(c, { t1: t2 - 8, t2, maxNodes: 2e7 }).dim;
+    const small: C = [0.05, 0.05];
+    return [
+      near(g, 'c = 0, a circle', 1, at([0, 0], 13), 1e-9, 9),
+      near(g, 'c = −20, against the n-fold preimage sum (n = 14)', preimageDimension([-20, 0], 14), at([-20, 0], 22), 1e-4, 5),
+      near(g, 'c = −2.5 + i, the same', preimageDimension([-2.5, 1], 16), at([-2.5, 1], 18), 1e-3, 5),
+      near(g, 'c = 0.05 + 0.05i, Ruelle: 1 + |c|²/(4 ln 2)', ruelle(small), at(small, 17), 2e-4, 5),
+      near(g, 'c = −1, basilica (McMullen 1998)', 1.2683, at([-1, 0], 15), 2e-3),
+      near(g, 'c = −0.1226 + 0.7449i, rabbit (McMullen 1998)', 1.3934, at([-0.12256116687665, 0.74486176661974], 15), 4e-3),
+      near(g, 'c = 1/4, parabolic (McMullen 1998)', 1.0812, at([0.25, 0], 16), 2e-3),
+    ];
+  },
+  lock: () => {
+    const g = 'Inverse problem: c with a given dimension';
+    return ([[1 / 3, 1.4], [1 / 5, 1.55], [2 / 7, 1.6]] as const).flatMap(([turns, target]) => {
+      const l = lockDimension(turns, target);
+      const c = l[l.length - 1].c;
+      const t2 = Math.floor(23 / target);
+      const name = `ρ = ${turns.toFixed(3)}, target ${target}`;
+      return [
+        near(g, `${name}: finer cover of the solved set`, target, juliaDimension(c, { t1: t2 - 7, t2, maxNodes: 5e7 }).dim, 0.015),
+        near(g, `${name}: box count, an unrelated method`, target, boxDimension(c), 0.06, 3),
+      ];
+    });
+  },
+  rotation: () => {
+    const g = 'Rotation number of the critical cycle about α';
+    return ([[1, 2], [2, 3], [3, 4], [4, 5], [3, 5], [5, 7]] as const).map(([p, q]) => {
+      const m = measuredRotation(cFromMultiplier(p / q, 1.02), p / q, 1.02);
+      return exact(g, `c just outside the cardioid at ${p}/${q}`, `${p}/${q}`, m ? `${m.p}/${m.q}` : 'none');
+    });
+  },
+  harmony: () => {
+    const g = 'Interval heard in two synthesised notes';
+    return ([['fifth', 2 ** (7 / 12), '3/2'], ['fourth', 2 ** (5 / 12), '4/3'], ['major third', 2 ** (4 / 12), '5/4'],
+      ['minor third', 2 ** (3 / 12), '6/5'], ['major sixth', 2 ** (9 / 12), '5/3'], ['tritone', 2 ** (6 / 12), '7/5']] as const)
+      .map(([name, ratio, want]) => {
+        const iv = analyzeHarmony(dyad(ratio, 4)).interval;
+        return exact(g, `equal-tempered ${name}`, want, iv ? `${iv.p}/${iv.q}` : 'none');
+      });
+  },
+  itinerary: () => {
+    const g = 'Symbols written into a point of J and read back';
+    const c = cFromMultiplier(2 / 3, 1.06);
+    const r = rng(42);
+    const word = Array.from({ length: 1000 }, () => (r() < 0.5 ? 0 : 1));
+    const bits = precisionFor(word, c);
+    const back = decode(encode(word, c, bits), c, word.length);
+    const wrong = word.filter((b, i) => b !== back[i]).length;
+    // the same point rounded to float64 can only hold about 53 / (bits per symbol)
+    const f64 = decode(encode(word, c, 53), c, word.length);
+    const good = word.findIndex((b, i) => b !== f64[i]);
+    return [
+      exact(g, `1000 symbols at ${bits} bits: errors`, '0', String(wrong)),
+      { group: g, claim: 'control: at 53 bits decoding must fail early', expected: 'first error < 80', got: `first error at ${good}`, pass: good >= 0 && good < 80 },
+    ];
+  },
+  deep: () => {
+    const g = 'Perturbation against exact arithmetic';
+    const c = cFromMultiplier(2 / 3, 1.02);
+    const r = rng(9);
+    const word = Array.from({ length: 1000 }, () => (r() < 0.5 ? 0 : 1));
+    const depth = depthProfile(word, c);
+    return [40, 330, 860].map(target => {
+      const k = depth.findIndex(d => d >= target);
+      const scale = 2 ** -depth[k] * 0.5;
+      const prec = Math.ceil(depth[k]) + 140;
+      const z = encode(word, c, prec);
+      const e = new DeepJulia(c, z, 6000);
+      let bad = 0, worst = 0, esc = 0;
+      const N = 200;
+      for (let i = 0; i < N; i++) {
+        const a = i * 2.399963, rr = Math.sqrt(i / N) * scale;
+        const x = rr * Math.cos(a), y = rr * Math.sin(a);
+        const s = e.sample(x, y);
+        const t = sampleExact(c, { re: z.re + toFixed(x, prec), im: z.im + toFixed(y, prec), bits: prec }, 6000);
+        if (s.escaped !== t.escaped || (t.escaped && s.n !== t.n)) bad++;
+        else if (t.escaped) { esc++; worst = Math.max(worst, Math.abs(s.de / t.de - 1)); }
+      }
+      return {
+        group: g, claim: `zoom 1e${Math.round(depth[k] * Math.log10(2))}, ${N} pixels (${esc} escaping)`,
+        expected: '0 wrong counts, distance error < 1e-6', got: `${bad} wrong, ${worst.toExponential(1)}`, pass: bad === 0 && worst < 1e-6,
+      };
+    });
+  },
+  loop: () => {
+    const g = 'A looped bar is a self-similar zoom';
+    const c = cFromMultiplier(2 / 3, 1.06);
+    return ['10010010', '11010010', '10100000', '10101010'].map(w => {
+      const p = periodicPoint([...w].map(Number), c);
+      if (!p) return exact(g, w, 'a periodic point', 'none');
+      const e = new DeepJulia(c, refinePeriodic(p, c, 256), 4000);
+      // z* + δ and z* + Λδ: same orbit p steps apart, distances in ratio |Λ|
+      let bad = 0, worst = 0, n = 0;
+      for (let i = 0; i < 400; i++) {
+        const a = i * 2.399963, rr = 1e-24 * (0.2 + 0.8 * (i / 400));
+        const d: C = [rr * Math.cos(a), rr * Math.sin(a)];
+        const small = { ...e.sample(d[0], d[1]) };
+        const D = mul(p.multiplier, d);
+        const far = e.sample(D[0], D[1]);
+        if (!small.escaped || !far.escaped) { if (small.escaped !== far.escaped) bad++; continue; }
+        n++;
+        if (small.n !== far.n + p.period) bad++;
+        else worst = Math.max(worst, Math.abs(far.de / small.de / abs(p.multiplier) - 1));
+      }
+      return {
+        group: g, claim: `${w}: period ${p.period}, |Λ| = ${abs(p.multiplier).toFixed(1)}`,
+        expected: `counts shift by ${p.period}, distances by |Λ| (< 1e-4)`, got: `${bad} of ${n} differ, ${worst.toExponential(1)}`,
+        pass: n > 50 && bad <= n * 0.01 && worst < 1e-4,
+      };
+    });
+  },
+  multifractal: () => {
+    const g = 'MF-DFA against closed forms';
+    const x = cascade(0.75, 16);
+    const m = mfdfa(x, { maxScale: 4096 })!;
+    const w = mfdfa(noise(2 ** 16, 5))!;
+    return [
+      ...[-3, 2, 4].map(q => near(g, `binomial cascade p = 0.75, h(${q})`, cascadeHurst(0.75, q), m.h[m.q.indexOf(q)], 0.08, 3)),
+      near(g, 'white noise, h(2)', 0.5, w.hurst, 0.03, 3),
+      { group: g, claim: 'white noise is not multifractal: spectrum width', expected: '< 0.15', got: w.width.toFixed(3), pass: w.width < 0.15 },
+    ];
+  },
+  dragon: () => {
+    const g = 'Time folded along the dragon';
+    const n = 16, d = dragon(n), N = 2 ** n;
+    const seen = new Set<number>();
+    let far = 0;
+    for (let k = 0; k < N; k++) {
+      seen.add(d.u[k] * 65536 + d.v[k]);
+      if (k && Math.max(Math.abs(d.u[k] - d.u[k - 1]), Math.abs(d.v[k] - d.v[k - 1])) > 1) far++;
+    }
+    // the second half is the first walked backwards: reversed order, opposite turns
+    let sym = 0;
+    for (let k = 1; k < N / 2; k++) if (foldTurn(N - k) !== -foldTurn(k)) sym++;
+    // measure is carried cell for cell: the partition sums agree in both domains
+    const mass = cascade(0.7, 12);
+    const f = dragon(12);
+    const plane = new Map<number, number>();
+    for (let k = 0; k < mass.length; k++) plane.set(f.u[k] * 65536 + f.v[k], mass[k]);
+    const back = Float64Array.from(mass, (_, k) => plane.get(f.u[k] * 65536 + f.v[k])!);
+    const tau = partitionLog(back, 3, 0) / 12;
+    return [
+      exact(g, '65 536 slices: distinct cells', String(N), String(seen.size)),
+      exact(g, 'consecutive slices that are not touching cells', '0', String(far)),
+      exact(g, 'folds where the second half is not the first one reversed', '0', String(sym)),
+      near(g, 'cascade p = 0.7 read back off the plane: τ(3)', Math.log2(0.7 ** 3 + 0.3 ** 3), tau, 1e-9, 6),
+    ];
+  },
+};
+
+export function verifyAll(): Check[] {
+  return Object.values(checks).flatMap(f => f());
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>fract-engine: GPU renderers</title>
+<style>
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #0b0b0c; color: #b4b4b9; font: 13px ui-monospace, monospace }
+  form { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px }
+  #stage { position: relative; flex: 1; overflow: hidden; touch-action: none }
+  output { margin-left: auto }
+  audio { height: 28px }
+</style>
+<form>
+  <input type="file" id="file" accept="audio/*" aria-label="Audio file">
+  <select id="style" aria-label="Renderer"></select>
+  <select id="palette" aria-label="Palette"></select>
+  <label><input type="checkbox" id="solve" checked> solved c</label>
+  <button type="button" id="mic">microphone</button>
+  <audio id="audio" controls></audio>
+  <output id="out"></output>
+</form>
+<div id="stage"></div>
+<script type="module" src="./main.ts"></script>
+</html>
