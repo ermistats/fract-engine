@@ -2,6 +2,7 @@
   "name": "fract-engine",
   "version": "0.1.0",
   "description": "Music to dynamical systems: Julia sets solved from a track's intervals, fractal dimension and rhythm, plus seven real-time WebGL2 renderers",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "engines": { "node": ">=22.18" },

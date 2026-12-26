@@ -115,4 +115,6 @@ npm test         # 65 tests, about 5 s
 npm run check    # types
 ```
 
-No licence has been chosen yet, so all rights are reserved for now.
+## Licence
+
+[MIT](LICENSE)
