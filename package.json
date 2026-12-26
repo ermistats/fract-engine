@@ -7,12 +7,10 @@
   "private": true,
   "engines": { "node": ">=22.18" },
   "exports": { ".": "./src/index.ts", "./render": "./src/render/index.ts", "./live": "./src/audio/live.ts" },
-  "bin": { "fract": "./cli/main.ts" },
   "scripts": {
     "test": "node --test --test-concurrency=8 'test/*.test.ts'",
     "test:gpu": "node test/gpu/run.ts",
     "check": "tsc --noEmit",
-    "verify": "node cli/main.ts verify",
     "bench": "node bench/guitarset.ts",
     "web": "vite web",
     "build": "vite build web --outDir ../dist --emptyOutDir"

@@ -1,13 +1,13 @@
 # fract-engine
 
-Music in, dynamical systems out. The engine analyses a track and then **solves** for a Julia set whose invariants match it, instead of mapping loudness to a colour or pitch to a slider. It is a TypeScript library with a terminal app, ten real-time WebGL2 / Canvas2D renderers, and a local page that shows the maths as it happens.
+Music in, dynamical systems out. The engine analyses a track and then **solves** for a Julia set whose invariants match it, instead of mapping loudness to a colour or pitch to a slider.
 
-No runtime dependencies. Node ≥ 22.18 runs the TypeScript as it is; there is no build step.
+It is written in Rust: audio analysis, dynamics in f64 and in arbitrary precision, a terminal app, and an optional CUDA backend for large pictures and films. It runs on Windows, macOS and Linux as one program, about 3 MB, that needs nothing installed. A small web page shows the maths live.
 
 ```sh
 git clone https://github.com/ermistats/fract-engine && cd fract-engine
-node cli/main.ts play song.mp3          # needs ffmpeg for anything but .wav
-node cli/main.ts play synth:groove      # no file at hand
+cargo run --release -- play song.mp3
+cargo run --release -- play synth:groove      # no file at hand
 ```
 
 ![A bar of rhythm as an endless zoom](docs/img/loop.gif)
@@ -43,7 +43,7 @@ The derivations are in [docs/THEORY.md](docs/THEORY.md), the architecture and au
 
 ## Does it hold up?
 
-`node cli/main.ts verify` checks every claim against a closed form, a published value or a slower exact computation. A selection (all of it: [docs/VALIDATION.md](docs/VALIDATION.md)):
+`fract verify` checks every claim against a closed form, a published value or a slower exact computation. A selection (all of it: [docs/VALIDATION.md](docs/VALIDATION.md)):
 
 | Check | Reference | Measured |
 |---|---|---|
@@ -60,13 +60,13 @@ The derivations are in [docs/THEORY.md](docs/THEORY.md), the architecture and au
 ```
 fract play    <track> [--engine julia|loop|address|dragon] [--mute] [--from s]
 fract analyze <track> [--json]
-fract render  <track> [--engine …] [--at s] [--size 1200x900] [--out file.png]
+fract render  <track> [--engine …] [--at s] [--size 1200x900] [--samples 4] [--out file.png]
+fract movie   <track> [--engine …] [--size 1920x1080] [--fps 60] [--out film.mp4]
+fract gpu     checks an NVIDIA card against the CPU and measures it
 fract verify  [group …]
 ```
 
-(`npm link` gives you the `fract` command; otherwise `node cli/main.ts`.)
-
-While playing: `1`–`4` switch engine, space pauses, ←/→ seek (with ffplay), `q` quits.
+`cargo install --path crates/cli` gives you the `fract` command. It reads mp3, m4a, flac, ogg, wav and aiff by itself; only `movie` needs ffmpeg, and without it writes the frames as PNGs. While playing: `1`–`4` switch engine, space pauses, ←/→ seek, `q` quits.
 
 | Engine | What you see |
 |---|---|
@@ -80,7 +80,7 @@ While playing: `1`–`4` switch engine, space pauses, ←/→ seek (with ffplay)
 *`dragon`: 49 seconds of music, 2¹⁸ slices of time, one cell each. Brightness is loudness, colour is the spectral centroid. The dark arm at the top right is the track's quiet opening.*
 
 ```
-$ node cli/main.ts analyze synth:groove
+$ fract analyze synth:groove
 
   interval        694 cents ≈ 3/2 (+7.6), 22 % of the harmony
     → rotation    α turns by 1/3 (Stern–Brocot RL): 3 arms
@@ -90,6 +90,12 @@ $ node cli/main.ts analyze synth:groove
   bar             11010010 (contrast 1.00)
     → cycle       period 8, |Λ| = 1287.36
 ```
+
+## CUDA
+
+`render` and `movie` draw on an NVIDIA card when there is one (`--device cpu` keeps them off it). The reference orbit is computed in arbitrary precision on the CPU; the card follows every pixel through it in f64, with the same linear blocks and rebasing as the CPU engine, in launches of about a tenth of a second so that Windows does not reset it. Nothing from CUDA is needed to build, and only the driver to run: the kernel is committed as PTX, which CI compiles again from [`julia.cu`](crates/cuda/kernels/julia.cu) and compares.
+
+The runners have no NVIDIA card, so CI compiles the same source for the CPU and compares its pictures with the Rust engine. `fract gpu` does that comparison on a real card.
 
 ## The page
 
@@ -132,11 +138,17 @@ The real-time renderers live behind one contract in `src/render/registry.ts`, wi
 ## Development
 
 ```sh
-npm install      # typescript, vite and node types, for checking and the web page only
-npm test
-npm run check    # types
-npm run test:gpu # the shaders against the CPU engine, in headless Chrome with software GL
+cargo test --release     # against closed forms, published values and exact arithmetic
+npm install && npm run web    # the page
+npm test && npm run test:gpu  # its TypeScript, and its shaders in headless Chrome
 ```
+
+| | |
+|---|---|
+| [`crates/core`](crates/core) | Analysis, dynamics, solver, pictures, self-checks. No I/O, one dependency (big integers) |
+| [`crates/cli`](crates/cli) | The `fract` program: decoding, sound, terminal, PNG, films |
+| [`crates/cuda`](crates/cuda) | The CUDA kernel and its host |
+| [`src`](src), [`web`](web) | WebGL renderers and the page, in TypeScript |
 
 ## Licence
 
