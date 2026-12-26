@@ -118,7 +118,7 @@ const LOCK_TOL: f64 = 1e-3;
 pub fn scan_ray(turns: f64) -> RayProfile {
     // r = 1 itself is parabolic and left out
     let r: Vec<f64> = (0..40).map(|i| 1.012 * f64::powf(1.9 / 1.012, f64::from(i) / 39.0)).collect();
-    let dim = r.iter().map(|&r| cover_dimension(c_from_multiplier(turns, r), 5, 10, 1_000_000)).collect();
+    let dim = crate::parallel::map(r.len(), |i| cover_dimension(c_from_multiplier(turns, r[i]), 5, 10, 1_000_000));
     RayProfile { turns, r, dim }
 }
 
@@ -156,10 +156,10 @@ pub fn lock_dimension(target: f64, profile: &RayProfile) -> Vec<Lock> {
     let (mut out, mut near): (Vec<Lock>, Vec<Measured>) = Default::default();
     // the coarse curve runs a few hundredths low: near its peak, start from just below it
     let level = target.min(d.iter().copied().fold(f64::NEG_INFINITY, f64::max) - 0.02);
-    for i in 1..grid.len() {
-        if !((d[i - 1] - level) * (d[i] - level) <= 0.0) {
-            continue;
-        }
+    let crossings: Vec<usize> = (1..grid.len()).filter(|&i| (d[i - 1] - level) * (d[i] - level) <= 0.0).collect();
+    // each crossing is a search of its own
+    let found = crate::parallel::map(crossings.len(), |k| {
+        let i = crossings[k];
         let (a, b) = (grid[i - 1], grid[i]);
         let reach = b - a;
         // where the operator failed to settle twice it will again: stay with the cover
@@ -194,6 +194,9 @@ pub fn lock_dimension(target: f64, profile: &RayProfile) -> Vec<Lock> {
                 best = at;
             }
         }
+        best
+    });
+    for best in found {
         // further off than this it is no solution: the coarse curve crossed the target, the set does not
         if (best.dim - target).abs() > 0.02 {
             near.push(best);
