@@ -47,7 +47,7 @@ These equations degenerate at the root λ = 1, where the cycle shrinks onto α l
 
 **Between two bulbs** (`dynamics/tour.ts`) c goes back to the root, along the inside of the cardioid, and in through the next root. Any path between them has to cross at least these two bifurcations: at the first the a arms open at α, at the second the new ones close. This one crosses no others, checked on all 110 ordered pairs with the music at full swing. The straight line does in 84 of them.
 
-dim J = D is solved along the real axis of each bulb, where the dimension grows from the root outwards. Small bulbs do not reach low dimensions (1/16 starts at about 1.57). There the nearest rest point is used and `clamped` is set. On the way along the cardioid J is a quasicircle with a dimension near 1.2.
+dim J = D is solved along the real axis of each bulb, where the dimension grows from the root outwards. Small bulbs do not reach low dimensions (1/16 starts at about 1.56). There the nearest rest point is used and `clamped` is set. On the way along the cardioid J is a quasicircle with a dimension near 1.2.
 
 ## 2. The set has the dimension of the sound
 

@@ -131,28 +131,26 @@ export class Bulb {
 
 // ─── dimension along a bulb ───────────────────────────────────────────────────
 
-/** λ of the columns below. */
-const COLUMNS = [0.8, 0.6, 0.4, 0.2, 0, -0.2, -0.4, -0.6, -0.8];
+/** λ of the columns below. Rest points stay within them, so there is room to move on both sides. */
+const COLUMNS = [0.6, 0.4, 0.2, 0, -0.2, -0.4, -0.6];
 /**
  * dim J on the real axis of the bulbs the eleven interval classes belong to. It only depends on the
- * bulb, so it is computed once (measureDimension, good to about 0.015; `verify bulbs` recomputes some).
+ * bulb, so it was computed once, from the eigenvalue of the transfer operator, to about 0.001. The
+ * first entry is extrapolated: f hardly expands there.
  */
 const DIMENSION: Record<string, readonly number[]> = {
-  '1/16': [1.5741, 1.6055, 1.6307, 1.6383, 1.6585, 1.6677, 1.6693, 1.6710, 1.6938],
-  '1/9': [1.5198, 1.5405, 1.5482, 1.5624, 1.5858, 1.6075, 1.6276, 1.6496, 1.6767],
-  '1/6': [1.4647, 1.4813, 1.5015, 1.5199, 1.5388, 1.5576, 1.5752, 1.5984, 1.6238],
-  '1/5': [1.4356, 1.4552, 1.4747, 1.4922, 1.5067, 1.5251, 1.5418, 1.5639, 1.5884],
-  '1/4': [1.4029, 1.4187, 1.4344, 1.4487, 1.4624, 1.4780, 1.4957, 1.5151, 1.5407],
-  '2/7': [1.4949, 1.5228, 1.5370, 1.5551, 1.5716, 1.5888, 1.6075, 1.6298, 1.6543],
-  '1/3': [1.3433, 1.3591, 1.3716, 1.3813, 1.3920, 1.4015, 1.4169, 1.4355, 1.4640],
-  '3/8': [1.5082, 1.5400, 1.5594, 1.5784, 1.5912, 1.6083, 1.6280, 1.6482, 1.6764],
-  '2/5': [1.4413, 1.4615, 1.4772, 1.4948, 1.5093, 1.5275, 1.5438, 1.5638, 1.5881],
-  '4/9': [1.5211, 1.5548, 1.5778, 1.5969, 1.6170, 1.6291, 1.6438, 1.6627, 1.6885],
-  '7/15': [1.5529, 1.6009, 1.6361, 1.6600, 1.6852, 1.6961, 1.7060, 1.7276, 1.7528],
+  '1/16': [1.5595, 1.5838, 1.6074, 1.6303, 1.6508, 1.6716, 1.6938],
+  '1/9': [1.5282, 1.5525, 1.5721, 1.5914, 1.6105, 1.6307, 1.6525],
+  '1/6': [1.4826, 1.5031, 1.5225, 1.5401, 1.5579, 1.5764, 1.5974],
+  '1/5': [1.4571, 1.4796, 1.4930, 1.5093, 1.5257, 1.5434, 1.5640],
+  '1/4': [1.4216, 1.4357, 1.4498, 1.4640, 1.4790, 1.4953, 1.5150],
+  '2/7': [1.5088, 1.5309, 1.5517, 1.5704, 1.5893, 1.6091, 1.6306],
+  '1/3': [1.3611, 1.3720, 1.3826, 1.3934, 1.4053, 1.4196, 1.4384],
+  '3/8': [1.5299, 1.5532, 1.5715, 1.5911, 1.6098, 1.6299, 1.6521],
+  '2/5': [1.4595, 1.4789, 1.4960, 1.5128, 1.5292, 1.5473, 1.5678],
+  '4/9': [1.5358, 1.5619, 1.5843, 1.6031, 1.6236, 1.6440, 1.6656],
+  '7/15': [1.5890, 1.6088, 1.6337, 1.6520, 1.6728, 1.6934, 1.7171],
 };
-/** Rest points keep this far from the root and the far end, so there is room to move. */
-const REST = 0.6;
-
 export interface Rest {
   /** λ on the real axis. */
   lambda: number;
@@ -165,10 +163,10 @@ export interface Rest {
 export function restPoint(p: number, q: number, target: number): Rest {
   const d = DIMENSION[`${p}/${q}`];
   if (!d) throw new RangeError(`no dimensions for the bulb ${p}/${q}`);
-  const i0 = COLUMNS.indexOf(REST), i1 = COLUMNS.indexOf(-REST);
-  if (target <= d[i0]) return { lambda: REST, dim: d[i0], clamped: target < d[i0] };
-  if (target >= d[i1]) return { lambda: -REST, dim: d[i1], clamped: target > d[i1] };
-  let i = i0;
+  const last = d.length - 1;
+  if (target <= d[0]) return { lambda: COLUMNS[0], dim: d[0], clamped: target < d[0] };
+  if (target >= d[last]) return { lambda: COLUMNS[last], dim: d[last], clamped: target > d[last] };
+  let i = 0;
   while (d[i + 1] < target) i++;
   const k = (target - d[i]) / (d[i + 1] - d[i]);
   return { lambda: COLUMNS[i] + k * (COLUMNS[i + 1] - COLUMNS[i]), dim: target, clamped: false };

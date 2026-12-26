@@ -50,9 +50,16 @@ test('silence keeps the last interval; no pitch at all gives nothing', () => {
 
 test('rest points: the target where the bulb reaches it, the nearest point where not', () => {
   assert.equal(restPoint(1, 3, 1.4).clamped, false);
-  assert.deepEqual(restPoint(1, 3, 1.7), { lambda: -0.6, dim: 1.4355, clamped: true });
-  assert.deepEqual(restPoint(1, 16, 1.3), { lambda: 0.6, dim: 1.6055, clamped: true });
+  assert.deepEqual(restPoint(1, 3, 1.7), { lambda: -0.6, dim: 1.4384, clamped: true });
+  assert.deepEqual(restPoint(1, 16, 1.3), { lambda: 0.6, dim: 1.5595, clamped: true });
   assert.throws(() => restPoint(1, 7, 1.5));
+});
+
+test('the dimension rises from the root outwards in every bulb', () => {
+  for (const { p, q } of INTERVAL_CLASSES) {
+    const at = Array.from({ length: 30 }, (_, i) => restPoint(p, q, 1.3 + i * 0.015));
+    at.forEach((r, i) => { if (i) assert.ok(r.lambda <= at[i - 1].lambda && r.dim >= at[i - 1].dim, `${p}/${q}`); });
+  }
 });
 
 test('c is continuous in time, also for very short segments', () => {
