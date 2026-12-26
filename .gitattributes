@@ -1,1 +1,2 @@
 *.ptx linguist-generated=true
+crates/core/tests/golden/*.txt linguist-generated=true
