@@ -13,6 +13,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update && rustup default stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev
+      # the CUDA kernel's source is tested on the CPU: the runners have no NVIDIA card
+      - run: cargo test --release --workspace --features fract-cuda/kernel-on-cpu
+      - run: cargo run --release -p fract -- verify
+      - run: cargo run --release -p fract -- render synth:groove --engine address --at 40 --size 640x480 --out address.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fract-${{ runner.os }}
+          path: |
+            target/release/fract
+            target/release/fract.exe
+            address.png
+
+  cuda: # compiles the kernel with NVIDIA's compiler and checks the committed PTX is up to date
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends nvidia-cuda-toolkit
+      - run: nvcc --version && nvcc -ptx -O3 -arch=sm_60 -o julia.ptx crates/cuda/kernels/julia.cu
+      - uses: actions/upload-artifact@v7
+        with:
+          name: julia-ptx
+          path: julia.ptx
+      - run: diff <(grep -v '^//' julia.ptx) <(grep -v '^//' crates/cuda/kernels/julia.ptx)
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10

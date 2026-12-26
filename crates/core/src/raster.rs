@@ -110,7 +110,7 @@ pub struct JuliaJob {
     pub look: Look,
     pub width: usize,
     pub height: usize,
-    /// Samples per pixel: 1, 2 or 4.
+    /// Samples per pixel: 1, 2, 4 or a square.
     pub taps: usize,
     pub max_iter: u32,
 }
@@ -120,12 +120,17 @@ pub fn iterations_for_scale(scale: f64) -> u32 {
     (1200.0 + 40.0 * (-scale.log2()).max(0.0)).round() as u32
 }
 
-/// Sub-pixel positions for 1, 2 or 4 samples.
-pub fn taps(n: usize) -> &'static [[f64; 2]] {
+/// Sub-pixel positions: 1, 2 or 4 samples on a turned grid, n × n beyond.
+pub fn taps(n: usize) -> Vec<[f64; 2]> {
     match n {
-        0 | 1 => &[[0.0, 0.0]],
-        2 | 3 => &[[-0.25, -0.25], [0.25, 0.25]],
-        _ => &[[-0.125, 0.375], [0.375, 0.125], [0.125, -0.375], [-0.375, -0.125]],
+        0 | 1 => vec![[0.0, 0.0]],
+        2 | 3 => vec![[-0.25, -0.25], [0.25, 0.25]],
+        4 => vec![[-0.125, 0.375], [0.375, 0.125], [0.125, -0.375], [-0.375, -0.125]],
+        _ => {
+            let side = (n as f64).sqrt().round() as usize;
+            let at = |i: usize| (i as f64 + 0.5) / side as f64 - 0.5;
+            (0..side * side).map(|k| [at(k % side), at(k / side)]).collect()
+        }
     }
 }
 

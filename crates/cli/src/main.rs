@@ -1,3 +1,6 @@
+#[cfg(feature = "cuda")]
+mod gpu;
+mod movie;
 mod play;
 mod player;
 mod report;
@@ -8,7 +11,7 @@ mod track;
 use fract_core::isomorph::isomorph;
 use fract_core::raster::PALETTES;
 use fract_core::verify::GROUPS;
-use player::{Engine, Player, Size};
+use player::{Engine, Gpu, Player, Size};
 use std::collections::HashMap;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -21,6 +24,8 @@ fn usage() -> String {
   fract play    <track> [--engine {}] [--mute] [--from s] [--seconds s]
   fract analyze <track> [--json]
   fract render  <track> [--engine …] [--at s] [--size 1200x900] [--samples 4] [--out file.png]
+  fract movie   <track> [--engine …] [--size 1920x1080] [--fps 60] [--from s] [--seconds s] [--out film.mp4]
+  fract gpu     checks an NVIDIA card against the CPU and measures it
   fract verify  [group …] [--markdown]
 
   <track>  an audio file (mp3, m4a, flac, ogg, wav, aiff), or a generated one:
@@ -28,6 +33,7 @@ fn usage() -> String {
            synth:groove[:ratio[:bar[:bpm]]]  e.g. synth:groove:5/4:10010010:124
 
   --palette {}
+  --device auto|cpu|cuda   what render and movie draw on; auto takes an NVIDIA card if there is one
 ",
         names(Engine::ALL.map(|e| e.1).to_vec()),
         names(PALETTES.map(|p| p.id).to_vec()),
@@ -35,7 +41,7 @@ fn usage() -> String {
 }
 
 const FLAGS: [&str; 4] = ["mute", "json", "markdown", "help"];
-const VALUES: [&str; 8] = ["engine", "palette", "at", "size", "samples", "out", "from", "seconds"];
+const VALUES: [&str; 10] = ["engine", "palette", "at", "size", "samples", "out", "from", "seconds", "fps", "device"];
 
 struct Args {
     words: Vec<String>,
@@ -101,13 +107,29 @@ fn verify(names: &[String], markdown: bool) -> Result<bool, String> {
     Ok(failed == 0)
 }
 
-fn write_png(path: &str, rgb: &[u8], width: usize, height: usize) -> Result<(), String> {
+pub fn write_png(path: &str, rgb: &[u8], width: usize, height: usize) -> Result<(), String> {
     let file = std::fs::File::create(path).map_err(|e| format!("cannot write {path}: {e}"))?;
     let mut png = png::Encoder::new(std::io::BufWriter::new(file), width as u32, height as u32);
     png.set_color(png::ColorType::Rgb);
     png.set_depth(png::BitDepth::Eight);
     png.set_filter(png::FilterType::Up);
     png.write_header().and_then(|mut w| w.write_image_data(rgb)).map_err(|e| format!("cannot write {path}: {e}"))
+}
+
+fn size(s: &str) -> Result<(usize, usize), String> {
+    s.split_once('x')
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .filter(|&(w, h): &(usize, usize)| w >= 16 && h >= 16 && w * h <= 1_000_000_000)
+        .ok_or(format!("bad --size \"{s}\", expected e.g. 1200x900"))
+}
+
+fn device(name: &str) -> Result<Option<Gpu>, String> {
+    match name {
+        "cpu" => Ok(None),
+        "auto" => Ok(Gpu::open().ok()),
+        "cuda" => Gpu::open().map(Some),
+        _ => Err(format!("no device \"{name}\" (auto, cpu, cuda)")),
+    }
 }
 
 fn run() -> Result<bool, String> {
@@ -119,7 +141,11 @@ fn run() -> Result<bool, String> {
     if command == "verify" {
         return verify(&args.words[1..], args.has("markdown"));
     }
-    if !["play", "analyze", "render"].contains(&command.as_str()) {
+    #[cfg(feature = "cuda")]
+    if command == "gpu" {
+        return gpu::check();
+    }
+    if !["play", "analyze", "render", "movie"].contains(&command.as_str()) {
         return Err(format!("unknown command \"{command}\"\n\n{}", usage()));
     }
     let engine = args.text("engine", "julia");
@@ -135,11 +161,30 @@ fn run() -> Result<bool, String> {
 
     let mut player = Player::new(iso, track.pcm, palette);
     let duration = player.stats().duration;
+    if command != "play" {
+        player.gpu = device(args.text("device", "auto"))?;
+    }
     if command == "play" {
         let from = args.number("from")?.unwrap_or(0.0).clamp(0.0, duration - 0.1);
         let sound = if args.has("mute") { None } else { sound::Output::new(track.sound).map_err(|e| eprintln!("playing without sound: {e}")).ok() };
         play::play(&mut player, engine, sound, from, args.number("seconds")?).map_err(|e| e.to_string())?;
         return Ok(true);
+    }
+
+    let taps = args.number("samples")?.map_or(4, |n| n as usize);
+    if command == "movie" {
+        let (width, height) = size(args.text("size", "1920x1080"))?;
+        let from = args.number("from")?.unwrap_or(0.0).clamp(0.0, duration);
+        let film = movie::Film {
+            engine,
+            size: Size { width, height, taps, plain: false },
+            fps: args.number("fps")?.filter(|f| (1.0..=240.0).contains(f)).unwrap_or(60.0),
+            from,
+            seconds: args.number("seconds")?.unwrap_or(duration).clamp(0.0, duration - from),
+            sound: track.path.as_deref(),
+            out: args.text("out", "film.mp4"),
+        };
+        return film.write(&mut player).map(|()| true);
     }
 
     let at = args.number("at")?;
@@ -149,7 +194,6 @@ fn run() -> Result<bool, String> {
         }
         player.snap(t);
     }
-    let taps = args.number("samples")?.map_or(4, |n| n as usize);
     // without --out the picture goes to the terminal itself
     let Some(out) = args.options.get("out") else {
         let width = crossterm::terminal::size().map_or(100, |s| s.0 as usize).clamp(20, 160);
@@ -157,17 +201,12 @@ fn run() -> Result<bool, String> {
         println!("{}", terminal::blocks(&picture, width, terminal::truecolor()));
         return Ok(true);
     };
-    let size = args.text("size", "1200x900");
-    let (width, height) = size
-        .split_once('x')
-        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-        .filter(|&(w, h): &(usize, usize)| w >= 16 && h >= 16 && w * h <= 1_000_000_000)
-        .ok_or(format!("bad --size \"{size}\", expected e.g. 1200x900"))?;
+    let (width, height) = size(args.text("size", "1200x900"))?;
     let t0 = Instant::now();
     let picture = player.frame(engine, at, Size { width, height, taps, plain: false });
     let seconds = t0.elapsed().as_secs_f64();
     write_png(out, &picture, width, height)?;
-    println!("{out}  {width}×{height}  {seconds:.2} s");
+    println!("{out}  {width}×{height}  {seconds:.2} s on the {}", if player.gpu.is_some() { "GPU" } else { "CPU" });
     Ok(true)
 }
 

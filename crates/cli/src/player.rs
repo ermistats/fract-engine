@@ -6,6 +6,8 @@ use fract_core::motion::Motion;
 use fract_core::perturb::DeepJulia;
 use fract_core::raster::{self, Figure, JuliaJob, Look, Palette, Slices, iterations_for_scale};
 use fract_core::tour::Tour;
+#[cfg(feature = "cuda")]
+use fract_cuda::Gpu;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -34,7 +36,22 @@ pub struct Size {
     pub plain: bool,
 }
 
+/// Built without CUDA there is never a card.
+#[cfg(not(feature = "cuda"))]
+pub enum Gpu {}
+#[cfg(not(feature = "cuda"))]
+impl Gpu {
+    pub fn open() -> Result<Self, String> {
+        Err("built without CUDA".into())
+    }
+    pub fn julia(&self, _: &JuliaJob, _: &DeepJulia) -> Result<Vec<u8>, String> {
+        match *self {}
+    }
+}
+
 pub struct Player {
+    /// Draws the Julia pictures when there is one.
+    pub gpu: Option<Gpu>,
     pub iso: Isomorph,
     pub motion: Motion,
     pub tour: Option<Tour>,
@@ -47,7 +64,7 @@ pub struct Player {
 
 impl Player {
     pub fn new(iso: Isomorph, pcm: Vec<f32>, palette: Palette) -> Self {
-        Player { motion: Motion::new(&iso.analysis), tour: iso.tour(), iso, pcm, palette, deep: HashMap::new(), dragons: HashMap::new() }
+        Player { gpu: None, motion: Motion::new(&iso.analysis), tour: iso.tour(), iso, pcm, palette, deep: HashMap::new(), dragons: HashMap::new() }
     }
     pub fn stats(&self) -> Stats {
         self.iso.analysis.stats
@@ -83,14 +100,28 @@ impl Player {
     pub fn frame(&mut self, engine: Engine, t: Option<f64>, size: Size) -> Vec<u8> {
         let Some(job) = self.job(engine, t, size) else { return self.dragon(t, size) };
         if engine == Engine::Julia {
-            return raster::julia(&job, &DeepJulia::new(job.c, &job.centre, job.max_iter));
+            return self.draw(&job, &DeepJulia::new(job.c, &job.centre, job.max_iter));
         }
         let deepest = self.iso.depth_at(self.stats().duration);
-        let e = self.deep.entry(engine).or_insert_with(|| {
+        let e = self.deep.remove(&engine).unwrap_or_else(|| {
             let iter = if engine == Engine::Address { iterations_for_scale((-deepest).exp2()) } else { job.max_iter };
             DeepJulia::new(job.c, &job.centre, iter)
         });
-        raster::julia(&job, e)
+        let picture = self.draw(&job, &e);
+        self.deep.insert(engine, e);
+        picture
+    }
+    /// On the card if there is one. A card that fails is given up, not the picture.
+    fn draw(&mut self, job: &JuliaJob, engine: &DeepJulia) -> Vec<u8> {
+        match self.gpu.as_ref().map(|g| g.julia(job, engine)) {
+            Some(Ok(picture)) => return picture,
+            Some(Err(e)) => {
+                eprintln!("going on without the GPU: {e}");
+                self.gpu = None;
+            }
+            None => {}
+        }
+        raster::julia(job, engine)
     }
 
     pub fn dragon(&mut self, t: Option<f64>, size: Size) -> Vec<u8> {

@@ -7,12 +7,15 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["sound"]
+default = ["sound", "cuda"]
+# drawing on NVIDIA cards; needs nothing to build and only the driver to run
+cuda = ["dep:fract-cuda"]
 # playback; needs the ALSA headers to build on Linux
 sound = ["dep:cpal"]
 
 [dependencies]
 fract-core = { path = "../core" }
+fract-cuda = { path = "../cuda", optional = true }
 cpal = { version = "0.16", optional = true }
 crossterm = "0.29"
 png = "0.17"

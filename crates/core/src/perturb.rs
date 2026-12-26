@@ -81,14 +81,25 @@ impl Reference {
     pub fn steps(&self) -> usize {
         self.z.len() - 1
     }
+    /// The blocks as (a, r), level after level, and where each level starts: for other devices.
+    pub fn flat_blocks(&self) -> (Vec<[f64; 3]>, Vec<i32>) {
+        let mut first = vec![0];
+        let mut out = Vec::new();
+        for level in &self.levels {
+            out.extend(level.iter().map(|b| [b.a[0], b.a[1], b.r]));
+            first.push(out.len() as i32);
+        }
+        (out, first)
+    }
 }
 
 pub struct DeepJulia {
     pub c: C,
     pub max_iter: u32,
-    main: Reference,
-    critical: Reference,
-    accelerate: bool,
+    pub main: Reference,
+    pub critical: Reference,
+    /// Use the linear blocks: on short orbits they cost more than they save.
+    pub accelerate: bool,
 }
 
 impl DeepJulia {

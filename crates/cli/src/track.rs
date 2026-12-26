@@ -21,6 +21,8 @@ pub struct Sound {
 }
 pub struct Track {
     pub name: String,
+    /// None for generated ones.
+    pub path: Option<String>,
     pub sound: Sound,
     /// Mono at the analysis rate.
     pub pcm: Vec<f32>,
@@ -98,7 +100,7 @@ fn decode(path: &Path) -> Result<Sound, Error> {
 pub fn load(arg: &str) -> Result<Track, String> {
     let track = if let Some(spec) = arg.strip_prefix("synth:") {
         let pcm = synth(spec)?;
-        Track { name: arg.into(), sound: Sound { samples: pcm.clone(), channels: 1, rate: SAMPLE_RATE }, pcm }
+        Track { name: arg.into(), path: None, sound: Sound { samples: pcm.clone(), channels: 1, rate: SAMPLE_RATE }, pcm }
     } else {
         let path = Path::new(arg);
         if !path.is_file() {
@@ -108,7 +110,7 @@ pub fn load(arg: &str) -> Result<Track, String> {
         let n = sound.channels as f32;
         let mono: Vec<f32> = sound.samples.chunks_exact(sound.channels).map(|f| f.iter().sum::<f32>() / n).collect();
         let pcm = resample(&mono, sound.rate, SAMPLE_RATE);
-        Track { name: path.file_name().unwrap_or_default().to_string_lossy().into(), sound, pcm }
+        Track { name: path.file_name().unwrap_or_default().to_string_lossy().into(), path: Some(arg.into()), sound, pcm }
     };
     if track.pcm.len() < SAMPLE_RATE as usize { Err("the track is shorter than a second".into()) } else { Ok(track) }
 }
