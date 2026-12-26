@@ -37,11 +37,11 @@ import type { Analysis, FractalType } from '../core/types.ts';
 import type { Palette } from '../core/palettes.ts';
 import { profileOf, type FrameState, type SongProfile } from './frameState.ts';
 import {
-  JULIA_GPU_MAX_ZOOM, JULIA_MAX_ZOOM, JuliaRenderer, deepIterationsFor, juliaC, juliaSignature,
+  JULIA_MAX_ZOOM, JuliaRenderer, juliaC, juliaSignature,
   type JuliaParams, type JuliaSignature, type RenderQuality,
 } from './julia.ts';
-import { JuliaDeep } from './juliaDeep.ts';
-import { deepSupported } from './juliaDeepPool.ts';
+import { DeepProgram } from './deepProgram.ts';
+import type { DeepView } from '../dynamics/deepView.ts';
 import { TreeRenderer } from './tree.ts';
 import { WalkRenderer } from './walk.ts';
 import type { ViewFrame, ViewInteraction, ViewState } from './view.ts';
@@ -123,6 +123,8 @@ export interface DrawParams {
   /** Palette drift (phase); add your own per-song offset. */
   hue: number;
   quality: RenderQuality;
+  /** Set when the view is deeper than `view` can say: `view` is then relative to it. */
+  deep?: DeepView | null;
   /** Slow GPU: cut cost (fewer iterations / steps, one sample per pixel). */
   lite: boolean;
   /** This call must leave a finished image (thumbnail / snapshot): no progressive refinement. */
@@ -150,6 +152,8 @@ export interface StyleImpl<T extends RenderTarget = RenderTarget> {
   minZoom?: number;
   /** Draws `view.rot`. Default false. */
   rotatable?: boolean;
+  /** Draws DrawParams.deep, so the host may zoom without limit. */
+  deep?: boolean;
   adaptive?: boolean;
   minDraftScale?: number;
   settleDelayMs?: number;
@@ -173,6 +177,7 @@ export interface StyleDef extends StyleMeta {
   maxZoom: number;
   minZoom: number;
   rotatable: boolean;
+  deep: boolean;
   adaptive: boolean;
   minDraftScale: number;
   settleDelayMs: number;
@@ -188,6 +193,7 @@ function define<T extends StyleTech>(meta: StyleMeta & { tech: T }, impl: StyleI
     maxZoom: impl.maxZoom,
     minZoom: impl.minZoom ?? 0.5,
     rotatable: impl.rotatable ?? false,
+    deep: impl.deep ?? false,
     adaptive: impl.adaptive ?? false,
     minDraftScale: impl.minDraftScale ?? 0.5,
     settleDelayMs: impl.settleDelayMs ?? 0,
@@ -197,12 +203,12 @@ function define<T extends StyleTech>(meta: StyleMeta & { tech: T }, impl: StyleI
 // ─── adapters for Julia, Tree and Walk ────────────────────────────────────────
 
 /**
- * Julia: the GPU shader, plus deep zoom past float32 precision (render/juliaDeep.ts: float64 on a
- * pool of Web Workers, composited on this canvas). Deep mode only ever starts for the interactive
- * view (purpose 'view'): shared-canvas uses draw HOME_VIEW and never create workers.
+ * Julia: plain float32 iteration near the surface, perturbation once the host hands over a DeepView
+ * (stage.ts does, from zoom 8). The view then follows c before it is drawn, so it stays on its detail.
  */
 const JULIA_STYLE: StyleImpl<GLTarget> = {
-  maxZoom: deepSupported() ? JULIA_MAX_ZOOM : JULIA_GPU_MAX_ZOOM,
+  maxZoom: JULIA_MAX_ZOOM,
+  deep: true,
   rotatable: true,
   adaptive: true,
   minDraftScale: 0.5,
@@ -212,40 +218,37 @@ const JULIA_STYLE: StyleImpl<GLTarget> = {
     if (!r) return null;
     let sig: JuliaSignature | null = null;
     let c: [number, number] | null = null;
-    let deep: JuliaDeep | null = null;
-    let deepBroken = false;
+    let program: DeepProgram | null = null;
+    let frame: DeepFrame | null = null;
     return {
       setSong(song) { sig = song.signature; },
       draw(p) {
-        const fs = p.fs;
+        const { fs, deep } = p;
         const s = sig ?? juliaSignature(fs.analysis);
         c = juliaC(s, { amp: fs.amp, freq: fs.freq, pulse: fs.pulse });
-        const params: JuliaParams = {
-          c, view: p.view, palette: p.palette, hue: s.hue + p.hue, pulse: fs.pulse, glow: fs.amp, detail: fs.tex,
-          frame: p.frame, lite: p.lite, pxScale: p.pxScale,
-        };
-        if (p.purpose === 'view' && !deepBroken && p.view.zoom > 100 && deepSupported()) {
-          if (!deep) {
-            try { deep = new JuliaDeep(target.gl); } catch (err) { console.error(err); deepBroken = true; }
-          }
-          if (deep && deep.wants(p.view, p.frame, p.pxScale)) {
-            return deep.draw({
-              ...params, view: p.view, width: p.width, height: p.height, frame: p.frame, pxScale: p.pxScale,
-              deviceDpr: p.dpr * p.pxScale, still: p.still,
-              iter: deepIterationsFor(p.view.zoom),
-              // the GPU image under unfinished areas near the hand-off: a cheap draft
-              underlay: () => r.render({ ...params, lite: true }, p.width, p.height, 'draft'),
-            });
-          }
-          if (deep?.failed) deepBroken = true;
+        const hue = s.hue + p.hue;
+        frame = null;
+        if (!deep) {
+          const params: JuliaParams = {
+            c, view: p.view, palette: p.palette, hue, pulse: fs.pulse, glow: fs.amp, detail: fs.tex,
+            frame: p.frame, lite: p.lite, pxScale: p.pxScale,
+          };
+          r.render(params, p.width, p.height, p.quality);
+          return;
         }
-        deep?.idle();
-        r.render(params, p.width, p.height, p.quality);
+        deep.move(c);
+        program ??= new DeepProgram(target.gl, 'julia deep');
+        const reach = DeepProgram.reach(p);
+        const ref = deep.reference(reach, 2 ** -19, DeepProgram.iterations(p));
+        program.upload(ref.x, ref.y, ref.length, c);
+        program.draw(p, { dr: ref.dr, di: ref.di, start: 0, steps: ref.start, trap: ref.trap, hue });
+        frame = { log2Scale: deep.log2Scale - Math.log2(p.view.zoom), skipped: ref.start, log2Offset: Math.log2(Math.hypot(ref.dr, ref.di) * reach) };
       },
       liveConstant: () => c,
+      deepFrame: () => frame,
       dispose: () => {
-        deep?.dispose();
-        deep = null;
+        program?.dispose();
+        program = null;
         r.dispose();
       },
     };

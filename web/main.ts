@@ -84,7 +84,7 @@ async function load(name: string, sound: Blob, pcmOf: () => Promise<Float32Array
     audio.src = URL.createObjectURL(sound);
     track = { name, pcm, solved };
     paint(randomPalette());
-    stage.view.reset(false);
+    stage.home();
     $('name').textContent = name;
     say('');
     show();
@@ -220,8 +220,7 @@ for (const [menu, keys] of [[solvedMenu, SOLVED], [drivenMenu, ORDER.slice(SOLVE
 }
 function pick(key: FractalType): void {
   if (listening() && styleDef(key).solved) return;
-  // there is no reset button: another fractal, or another track, starts from the home view
-  if (key !== style) stage.view.reset(false);
+  // there is no reset button: another fractal (setStyle) or another track starts from the home view
   style = key;
   // one fractal at a time: the other menu goes back to "Choose…"
   for (const [menu, mine] of [[solvedMenu, SOLVED.includes(key)], [drivenMenu, !SOLVED.includes(key)]] as const) {
@@ -255,8 +254,14 @@ calm.onchange = () => { setJuliaCalmQuiet(calm.checked); show(); };
 // ─── view, panels, keys ───────────────────────────────────────────────────────
 
 const view = (f: () => void) => () => { f(); stage.wake(); };
-$('zoomIn').onclick = view(() => stage.view.zoomAt(1.6, 0, 0, true));
-$('zoomOut').onclick = view(() => stage.view.zoomAt(1 / 1.6, 0, 0, true));
+// hold to keep going: Julia dives towards the set, faster the longer it is held
+for (const [id, dir] of [['zoomIn', 1], ['zoomOut', -1]] as const) {
+  const b = $(id);
+  b.onpointerdown = e => { if (e.button === 0) { b.setPointerCapture(e.pointerId); stage.zoomStart(dir); } };
+  b.onpointerup = b.onpointercancel = () => stage.zoomEnd();
+  // keyboard and assistive clicks have no pointer: one step
+  b.onclick = e => { if (e.detail === 0) { stage.zoomStart(dir); stage.zoomEnd(); } };
+}
 $('turnL').onclick = view(() => stage.view.rotateBy(-Math.PI / 12));
 $('turnR').onclick = view(() => stage.view.rotateBy(Math.PI / 12));
 $('save').onclick = () => {
@@ -297,7 +302,7 @@ addEventListener('keydown', e => {
 
 function tick(now: number): void {
   requestAnimationFrame(tick);
-  const on = listening(), moving = !audio.paused || on || now < awake;
+  const on = listening(), moving = !audio.paused || on || now < awake || stage.pilot.flying || stage.view.busy;
   if (track && !on) {
     const d = track.solved.iso.analysis.stats.duration, t = time() ?? 0;
     const text = `${mmss(t)} / ${mmss(d)}`;
@@ -306,7 +311,7 @@ function tick(now: number): void {
     seek.setAttribute('aria-valuetext', text);
     if (wave.dirty || !audio.paused) drawWave();
   }
-  if (track || on) maths.frame({ t: on ? null : time(), active: moving, signal, feed: on ? live : null });
+  if (track || on) maths.frame({ t: on ? null : time(), active: moving, signal, feed: on ? live : null, deep: stage.pilot.deep });
 }
 
 paint(randomPalette());

@@ -122,7 +122,40 @@ Measured on an Apple M4 Pro, one thread, c = c(1.02·e^{2πi/3}), a view with in
 
 On short orbits the CPU blocks cost more than they save, so they are switched off below 128 steps. The CPU engine's limit is float64's exponent: pixels below 1e-285 are not supported.
 
-## 6. Time folded into area
+## 6. A view that follows c
+
+Sections 3 and 4 zoom into points that were constructed. A free view at depth has two problems: its centre needs thousands of digits, and the moment c moves by 0.001 the detail is 10³⁰⁰ screens away. Both go away if the view is stored as an *address* instead of a coordinate.
+
+Let Z₀ be the centre, Z_k = f^k(Z₀) and A_K = Π_{k<K} 2Z_k. Near Z₀ the map f^K is almost linear, so what is on screen is a conformal copy of the neighbourhood of the ordinary point Z_K. The state is the orbit Z₀ … Z_K and
+
+    σ = s · A_K ,                                                                          (11)
+
+the size and angle of the view (half-extent s) as seen at step K. K is chosen so that |σ| lies between 2⁻⁷ and 2⁻⁴. Every number is O(1); s only exists as a logarithm.
+
+**No big numbers.** Forward iteration doubles errors, the pull-back
+
+    Z_k = ±√(Z_{k+1} − c)                                                                  (12)
+
+halves them. Computed from its far end, every Z_k is correct to the last bit of float64, for any K. A pan by u view units enters as δ₀ = s·u, is carried up to step K by (8) and (10), and shifts Z_K by an ordinary amount. `BigInt` is used for one thing: printing the coordinate.
+
+**Following c.** Choose each root in (12) as the one nearer to the previous Z_k. As c moves, Z₀(c) keeps its address; this is the holomorphic motion of J (Mañé, Sad and Sullivan 1983), which exists as long as c stays in one hyperbolic component, or in the escape locus. The far end of the orbit is a point 64 symbols past K, or β(c) when the view rides on J, and is what the rest hangs on.
+
+**What to hold fixed.** Not s. |A_K| is a product of K factors that each change a little, so at constant s a picture at K = 1000 would swell or shrink by many octaves while c breathes. Holding σ fixes the picture in the frame it is a copy of. The zoom number moves instead, and so does the angle against the axes, which eases back to upright near the surface.
+
+Measured at 10³⁰², c moving by 0.038 (c = c(e^{2πi/5}·1.17)): the centre moved by 0.09, about 10³⁰¹ screens; the zoom by 19 octaves; the angle by 4.2 turns. 80 % of a 21 × 21 grid kept its distance to J within an octave. At the old coordinate, 0 % did. Following costs 0.2 ms a frame there, and 8.5 ms at 10¹⁰⁰⁰¹ (33 225 symbols).
+
+| Zoom | K | Steps in the product | GPU pixels that differ from the CPU | Control: 5 % of a view aside |
+|---|---|---|---|---|
+| 10¹³ | 32 | 20 | 0.02 % | 18 % |
+| 10¹²² | 395 | 383 | 0.03 % | 16 % |
+| 10⁴⁵² | 1507 | 1494 | 0.03 % | 17 % |
+| 10¹²⁰⁵ | 4033 | 4021 | 0.07 % | 26 % |
+
+(540 × 405 pixels, float32 against float64. The float64 side is checked against exact arithmetic at 10³⁶² in [VALIDATION.md](VALIDATION.md).)
+
+Two limits. If c crosses the boundary of the Mandelbrot set, earlier symbols can swap: the picture carries on, but going back to the first c may end on another point with the same recent symbols. And if the centre is a preimage of the critical point 0 to more than ten bits, K cannot pass it and the zoom stops there; any pan gets around it.
+
+## 7. Time folded into area
 
 Edge k of the Heighway dragon turns by the k-th term of the paper-folding sequence. No edge is walked twice, so giving each edge the lattice cell at its midpoint is a bijection between 2ⁿ time slices and 2ⁿ unit cells. Three consequences:
 
@@ -130,7 +163,7 @@ Edge k of the Heighway dragon turns by the k-th term of the paper-folding sequen
 - A dyadic span of time is a dragon again. Halving the track gives two copies at 1/√2 scale, so sections that repeat at dyadic positions print congruent patches.
 - Cell mass equals slice mass. Every dyadic partition sum Σμ^q is the same in both domains, and with it τ(q) and the singularity spectrum f(α).
 
-## 7. Scaling of the loudness
+## 8. Scaling of the loudness
 
 `audio/multifractal.ts` is MF-DFA with linear detrending. It reproduces h(q) of the binomial cascade and h = ½ for white noise within the tolerances in [VALIDATION.md](VALIDATION.md). On three real tracks the fits were *not* clean power laws (R² between 0.970 and 0.975), because a steady beat singles out one time scale. So nothing is solved from it, and `analyze` prints the fit next to the exponent.
 
@@ -140,6 +173,7 @@ Edge k of the Heighway dragon turns by the k-th term of the paper-folding sequen
 - D. Ruelle, *Repellers for real analytic maps*, Ergodic Theory Dynam. Systems 2 (1982). The expansion 1 + |c|²/(4 ln 2).
 - C. McMullen, *Hausdorff dimension and conformal dynamics III: Computation of dimension*, Amer. J. Math. 120 (1998). The reference values.
 - J. Milnor, *Dynamics in One Complex Variable*. Multipliers, Koenigs linearisation, parabolic points.
+- R. Mañé, P. Sad, D. Sullivan, *On the dynamics of rational maps*, Ann. Sci. ÉNS 16 (1983). Holomorphic motion.
 - T. Higuchi, *Approach to an irregular time series on the basis of the fractal theory*, Physica D 31 (1988).
 - J. W. Kantelhardt et al., *Multifractal detrended fluctuation analysis of nonstationary time series*, Physica A 316 (2002).
 - Zhuoran, rebasing for perturbation, fractalforums.org (2021).

@@ -47,6 +47,7 @@ The derivations are in [docs/THEORY.md](docs/THEORY.md), the architecture and au
 | Sets solved for dimensions 1.40, 1.55 and 1.60, by an independent box count | 1.40, 1.55, 1.60 | 1.405, 1.552, 1.601 |
 | 1000 symbols stored in one point and read back | 0 errors | 0 errors |
 | Deep zoom at 1e259 against exact arithmetic, 200 pixels | 0 wrong iteration counts | 0 |
+| A view at 10³⁶², in float64, against exact arithmetic, 40 pixels | 0 wrong | 0 |
 | Self-similarity of a looped bar, distance ratio against \|Λ\| | 0 error | below 1e-9 |
 
 ## Terminal app
@@ -93,7 +94,7 @@ $ node cli/main.ts analyze synth:groove
 
 Controls on the left: a file or a generated track, ten fractals in two menus, and at the foot the microphone, another tab, and a button to download the picture. The small bar on the picture zooms and turns it, and every new track gets a random palette. Maths on the right, live: the equation being iterated with its current values, the spectrum with the voices found in it, the interval histogram, c on the parameter plane with the ray it was solved on, the critical orbit, dim J against r, the bar and the contour as symbols, and the digits of the track's own point lighting up as the zoom needs them.
 
-`loop` and `address` run on the GPU at any depth. At 1e217× the shader still works in float32, and agrees with the exact CPU engine on 99.95 % of the pixels ([how](docs/THEORY.md#5-deep-zoom-at-a-fixed-c)).
+Julia zooms without limit, and **stays on its detail while the music moves c**. Hold **+** to dive: it aims at the nearest point of the set and then follows an address spelled by the track. In the picture above the zoom is 10⁶⁸ and the song is mid-way. The orbit is computed backwards, where errors shrink, so ordinary float64 does it at any depth; big numbers are only used to print the coordinate ([how](docs/THEORY.md#6-a-view-that-follows-c)). At 10¹²⁰⁵ the float32 GPU picture still agrees with the CPU on 99.9 % of the pixels.
 
 Everything stays in the browser: no file and no sound is uploaded.
 
@@ -123,7 +124,7 @@ The real-time renderers live behind one contract in `src/render/registry.ts`, wi
 
 ```sh
 npm install      # typescript, vite and node types, for checking and the web page only
-npm test         # 70 tests, about 5 s
+npm test
 npm run check    # types
 ```
 

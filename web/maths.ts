@@ -8,13 +8,14 @@ import type { Analysis, FractalType } from '../src/core/types.ts';
 import { TAU, type C } from '../src/dynamics/complex.ts';
 import { toDecimal } from '../src/dynamics/fixed.ts';
 import { beta } from '../src/dynamics/itinerary.ts';
+import type { DeepView } from '../src/dynamics/deepView.ts';
 import { attractingCycle, cFromMultiplier, intervalRatio, multiplierOf } from '../src/dynamics/rotation.ts';
 import { depthAt, type Isomorph } from '../src/isomorph.ts';
 import { juliaC, juliaSignature, type JuliaSignature } from '../src/render/julia.ts';
 import {
   flameSignature, lyapunovPattern, newtonSignature, profileOf, qjuliaC, qjuliaSong, treeDepth, type StageSignal,
 } from '../src/render/index.ts';
-import { EQUATIONS } from './formulas.ts';
+import { DEEP_VIEW, EQUATIONS } from './formulas.ts';
 import { complex, INK, mmss, noteName, Plot } from './plot.ts';
 
 export interface PanelTrack { iso: Isomorph; pcm: Float32Array }
@@ -25,6 +26,8 @@ export interface PanelFrame {
   active: boolean;
   signal: StageSignal | null;
   feed: LiveFeed | null;
+  /** Where the view is, when it is deeper than plain coordinates. */
+  deep: DeepView | null;
 }
 
 const LOG2_10 = Math.log2(10);
@@ -109,6 +112,12 @@ export class MathsPanel {
   private readonly eq: HTMLElement;
   private readonly why: HTMLElement;
   private readonly mapRows: Rows;
+  private readonly here: Section;
+  private readonly path40: Plot;
+  private readonly hereRows: Rows;
+  private readonly where: HTMLElement;
+  private whereAt = 0;
+  private whereKey = '';
   private readonly lanes: Plot;
   private readonly sigRows: Rows;
   private readonly spec: Plot;
@@ -161,6 +170,15 @@ export class MathsPanel {
     b.append(this.eq);
     this.mapRows = new Rows(b);
     b.append(this.why);
+
+    b = sec('Where you are', 'The view as an address: one half-plane per step, the bar marks the symbol it sits on. The orbit is computed backwards, so no step loses precision, and σ is held while c moves, so the detail stays put.', false);
+    this.here = this.secs[this.secs.length - 1];
+    this.here.box.hidden = true;
+    b.insertAdjacentHTML('afterbegin', `<div class="eq">${DEEP_VIEW.join('')}</div>`);
+    this.path40 = new Plot(b, 44, 'Symbols of the view’s address around the current one');
+    this.hereRows = new Rows(b);
+    this.where = el('p', 'digits');
+    b.append(this.where);
 
     b = sec('Signal', '', false);
     this.lanes = new Plot(b, 126, 'Loudness, brightness and spread over the last eight seconds');
@@ -245,7 +263,7 @@ export class MathsPanel {
   }
 
   private stale(): void {
-    for (const p of [this.lanes, this.spec, this.hist, this.plane, this.loupe, this.orbit, this.dimPlot, this.higPlot, this.tape, this.dive, this.dial]) p.dirty = true;
+    for (const p of [this.path40, this.lanes, this.spec, this.hist, this.plane, this.loupe, this.orbit, this.dimPlot, this.higPlot, this.tape, this.dive, this.dial]) p.dirty = true;
   }
 
   /** c over the track in 400 bins of mean loudness and brightness. */
@@ -277,6 +295,7 @@ export class MathsPanel {
     const on = (p: Plot) => fr.active || p.dirty;
     const c = this.cNow(fr);
     this.mapRows.set(this.styleRows(fr, c));
+    this.drawHere(fr);
     if (on(this.lanes)) this.drawLanes(fr);
     if (c && on(this.plane)) this.drawPlane(c);
     if (c && on(this.loupe)) this.drawLoupe(c, fr.t);
@@ -381,6 +400,38 @@ export class MathsPanel {
       }
       case 'walk': return a ? [['steps', a.features.amp.length.toLocaleString('en')], ['steps a second', f(FPS, 2)]] : [['steps', '…']];
     }
+  }
+
+  /** The deep view: its address, its scale and its coordinate. */
+  private drawHere(fr: PanelFrame): void {
+    const d = fr.deep, p = this.path40;
+    if (this.here.box.hidden !== !d) { this.here.box.hidden = !d; p.dirty = true; }
+    if (!d) return;
+    const zoom = Math.log2(1.55) - d.log2Scale, turns = d.angle / TAU;
+    this.hereRows.set([
+      ['zoom', zoomText(zoom)],
+      ['symbol K', d.k.toLocaleString('en')],
+      ['turned by following c', `${f(turns - Math.round(turns), 3)} turns`],
+      ['centre', d.onSet ? 'on J, spelled by the track' : d.headroom > 0 ? 'free' : 'nothing of J nearby'],
+    ]);
+    // the coordinate costs big-number square roots: a few times a second, in full only at rest
+    const now = performance.now(), need = Math.max(8, Math.ceil(zoom / LOG2_10) + 4), full = !fr.active && need <= 1200;
+    const digits = full ? need : Math.min(need, 160), key = `${full}|${d.k}|${d.c[0]}|${d.center[0]}`;
+    if (key !== this.whereKey && now - this.whereAt > (full ? 120 : 330)) {
+      this.whereKey = key;
+      this.whereAt = now;
+      const z = d.coordinate(digits);
+      const show = (v: bigint) => { const s = toDecimal(v, z.bits, digits); return s.length > 190 ? `${s.slice(0, 80)} … ${s.slice(-100)}` : s; };
+      this.where.textContent = `${show(z.re)}  ${show(z.im)} i${digits < need ? `  (first ${digits} of ${need.toLocaleString('en')} digits)` : `  (${need.toLocaleString('en')} digits)`}`;
+    }
+    if (!(fr.active || p.dirty) || !p.begin()) return;
+    const w = 9, mid = p.w / 2;
+    for (let i = d.k - Math.ceil(mid / w); i <= d.k + mid / w && i < d.n; i++) {
+      if (i < 0) continue;
+      p.g.fillStyle = i < d.k ? this.accent : INK.line2;
+      p.g.fillRect(mid + (i - d.k) * w + 1, d.symbol(i) ? 4 : 23, w - 2, 17);
+    }
+    p.line(mid, 0, mid, p.h, INK.text);
   }
 
   // ─── plots ──────────────────────────────────────────────────────────────────

@@ -11,6 +11,7 @@ export * from './dynamics/dimension.ts';
 export * from './dynamics/itinerary.ts';
 export * from './dynamics/perturb.ts';
 export * from './dynamics/dragon.ts';
+export * from './dynamics/deepView.ts';
 export { toDecimal, toFixed, toNumber, type FixC } from './dynamics/fixed.ts';
 export * from './isomorph.ts';
 export * from './cpu.ts';

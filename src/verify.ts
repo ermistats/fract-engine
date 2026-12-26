@@ -7,6 +7,7 @@ import { mfdfa } from './audio/multifractal.ts';
 import { cascade, cascadeHurst, dyad, noise, rng } from './audio/synth.ts';
 import { abs, csqrt, mul, type C } from './dynamics/complex.ts';
 import { juliaDimension, lockDimension, ruelle } from './dynamics/dimension.ts';
+import { DeepView } from './dynamics/deepView.ts';
 import { dragon, foldTurn, partitionLog } from './dynamics/dragon.ts';
 import { toFixed } from './dynamics/fixed.ts';
 import { beta, decode, depthProfile, encode, periodicPoint, precisionFor, refinePeriodic } from './dynamics/itinerary.ts';
@@ -158,6 +159,53 @@ export const checks: Record<string, () => Check[]> = {
         expected: '0 wrong counts, distance error < 1e-6', got: `${bad} wrong, ${worst.toExponential(1)}`, pass: bad === 0 && worst < 1e-6,
       };
     });
+  },
+  view: () => {
+    const g = 'A view that follows c, in float64';
+    const at = (t: number, r: number) => cFromMultiplier(t, r);
+    const dive = (c: C, log2: number) => {
+      const v = new DeepView([0.1, 0.2], 1.5, c);
+      const p = v.nearest()!;
+      v.apply(p[0], p[1], 1);
+      v.snap();
+      while (-v.log2Scale < log2) v.apply(0, 0, 2 ** 6.1);
+      return v;
+    };
+    /** Pixels whose escape count or final |z|² disagree with exact arithmetic, offset by `shift` views. */
+    const wrong = (v: DeepView, shift = 0): number => {
+      const z = v.coordinate(Math.ceil(-v.log2Scale * Math.log10(2)) + 30), s = v.scaleParts();
+      const fix = (q: number) => { const b = z.bits + s.exp; return b >= 0 ? toFixed(q, b) : toFixed(q, 64) >> BigInt(64 - b); };
+      let bad = 0;
+      for (let i = 0; i < 40; i++) {
+        const a = i * 2.399963, rr = Math.sqrt((i + 0.5) / 40), x = rr * Math.cos(a), y = rr * Math.sin(a);
+        const o = v.sample(x, y), X = x + shift;
+        const e = sampleExact(v.c, { re: z.re + fix(s.re * X - s.im * y), im: z.im + fix(s.re * y + s.im * X), bits: z.bits }, v.k + 1500, 4096);
+        if (o.escaped !== e.escaped || (e.escaped && (o.n !== e.n || Math.abs(o.m2 / e.m2 - 1) > 1e-6))) bad++;
+      }
+      return bad;
+    };
+    /** Share of a 21 × 21 grid where the distance to J is the same within an octave. */
+    const look = (v: DeepView) => Array.from({ length: 441 }, (_, i) => { const s = v.sample((i % 21) / 10 - 1, Math.floor(i / 21) / 10 - 1, 900); return s.escaped ? Math.log2(s.de) : NaN; });
+    const same = (a: number[], b: number[]) => a.filter((x, i) => (Number.isNaN(x) ? Number.isNaN(b[i]) : Math.abs(x - b[i]) < 1)).length / a.length;
+
+    const c0 = at(1 / 5, 1.17), c1 = at(1 / 5 - 0.003, 1.19);
+    const v = dive(c0, 1200);
+    const zoom = (x: DeepView) => `10^${(-x.log2Scale * Math.log10(2)).toFixed(0)}`;
+    const out = [
+      exact(g, `${zoom(v)}, 40 pixels against exact arithmetic: wrong`, '0', String(wrong(v))),
+      ((n: number): Check => ({ group: g, claim: 'control: the same pixels 1/50 of a view aside', expected: '> 25 wrong', got: String(n), pass: n > 25 }))(wrong(v, 0.02)),
+    ];
+    const before = look(v), z0 = v.center;
+    for (let i = 1; i <= 60; i++) v.move([c0[0] + ((c1[0] - c0[0]) * i) / 60, c0[1] + ((c1[1] - c0[1]) * i) / 60]);
+    const kept = same(before, look(v)), stay = new DeepView(z0, 1, c1);
+    stay.apply(0, 0, 2 ** 60);
+    const lost = same(before, look(stay));
+    out.push(
+      { group: g, claim: `c moved by ${Math.hypot(c1[0] - c0[0], c1[1] - c0[1]).toFixed(3)}: picture kept`, expected: '> 70 %', got: `${(100 * kept).toFixed(0)} %`, pass: kept > 0.7 },
+      { group: g, claim: 'control: the old coordinate at the new c', expected: '< 30 %', got: `${(100 * lost).toFixed(0)} %`, pass: lost < 0.3 },
+      exact(g, `${zoom(v)} after the move: wrong`, '0', String(wrong(v))),
+    );
+    return out;
   },
   loop: () => {
     const g = 'A looped bar is a self-similar zoom';

@@ -8,7 +8,7 @@ src/
               multifractal, synth                                    any runtime
               decode      files → PCM                                Node
               live        tab / microphone → features, 43 per s      browser
-  dynamics/   rotation, dimension, itinerary, perturb, fixed, dragon
+  dynamics/   rotation, dimension, itinerary, perturb, deepView, fixed, dragon
   isomorph    music → solved c, cycle, address
   cpu         rasterisers for Julia sets at any depth, and the dragon
   render/     ten real-time renderers, their contract, and a host     browser
@@ -59,7 +59,7 @@ One colour model for every depth, all of it a function of the distance estimate 
 
 | Key | System | What the music drives |
 |---|---|---|
-| `julia` | z² + c; GPU to about 5000×, then float64 workers to 1e12× | c along and across the cardioid |
+| `julia` | z² + c; plain float32 to 8×, then a `DeepView` at any depth | c along and across the cardioid |
 | `loop` | The endless zoom of a repeated bar, float32 at any depth | One loop of the zoom per loop of the bar |
 | `address` | The dive to the track's point, float32 at any depth | One symbol per eighth note |
 | `dragon` | The track folded onto the Heighway dragon | Cell brightness and colour, and the playhead |
@@ -70,4 +70,4 @@ One colour model for every depth, all of it a function of the distance estimate 
 | `tree` | Binary branching, depth from the fractal dimension | Spread, bend, wind |
 | `walk` | A turtle: brightness turns, loudness steps | The path |
 
-`loop`, `address` and `dragon` need a solved whole track, so they are not available for live sound. A style is one file and one registry entry. The contract is the header of `src/render/registry.ts`: the host owns the context, `setSong` runs once per track, `draw` paints one complete frame, and returning `true` asks for another (progressive refinement). `Stage` is the host to copy: it lowers sample count before resolution when the GPU falls behind, goes back to full quality when that does not make frames any faster (a 30 Hz cap, not a slow GPU), settles into one full-quality frame, and survives context loss.
+Julia zooms without limit. Past 8× `DeepPilot` folds the controller's pans and zooms into a `DeepView` every frame and re-charts the controller to the origin, so gestures and easing never see a large or a small number; `deepProgram.ts` is the one shader behind Julia at depth, `loop` and `address`. `loop`, `address` and `dragon` need a solved whole track, so they are not available for live sound. A style is one file and one registry entry. The contract is the header of `src/render/registry.ts`: the host owns the context, `setSong` runs once per track, `draw` paints one complete frame, and returning `true` asks for another (progressive refinement). `Stage` is the host to copy: it lowers sample count before resolution when the GPU falls behind, goes back to full quality when that does not make frames any faster (a 30 Hz cap, not a slow GPU), settles into one full-quality frame, and survives context loss.
