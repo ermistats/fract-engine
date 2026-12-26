@@ -11,14 +11,14 @@
  *
  * The first two fix c; the last two then live on that Julia set.
  */
-import { analyzePcm, ANALYSIS_SR, FPS, HOP } from './audio/analyzer.ts';
+import { analyzePcm, ANALYSIS_SR, FPS, higuchiCurve, HOP, type HiguchiCurve } from './audio/analyzer.ts';
 import { analyzeHarmony, type Harmony } from './audio/harmony.ts';
 import { mfdfa, type Multifractal } from './audio/multifractal.ts';
 import { barPattern, barWord, contourWord, onsetOf, type BarPattern } from './audio/rhythm.ts';
 import { complexityOf } from './core/derive.ts';
 import type { Analysis } from './core/types.ts';
 import { TAU, abs, arg } from './dynamics/complex.ts';
-import { lockDimension, type DimensionLock } from './dynamics/dimension.ts';
+import { lockDimension, scanRay, type DimensionLock, type RayProfile } from './dynamics/dimension.ts';
 import { depthProfile, encode, periodicPoint, precisionFor, refinePeriodic, type PeriodicPoint } from './dynamics/itinerary.ts';
 import type { FixC } from './dynamics/fixed.ts';
 import { juliaSignature, type JuliaSignature } from './render/julia.ts';
@@ -40,6 +40,9 @@ export interface Isomorph {
   /** Every c on that ray with dim J = the track's dimension; `lock` is the one used. */
   locks: DimensionLock[];
   lock: DimensionLock;
+  /** dim J along the whole ray, and the regression behind the target. */
+  profile: RayProfile;
+  higuchi: HiguchiCurve;
   /** The dimension asked for. */
   target: number;
   bar: BarPattern;
@@ -75,7 +78,8 @@ export function isomorph(pcm: Float32Array): Isomorph {
     : (q => ({ p: 1, q, turns: 1 / q, fromInterval: false }))(3 + Math.round(6 * analysis.stats.meanFreq));
 
   const target = complexityOf(analysis);
-  const locks = lockDimension(rotation.turns, target);
+  const profile = scanRay(rotation.turns);
+  const locks = lockDimension(rotation.turns, target, profile);
   // a connected set if there is one: its α point, arms and bays are all in view
   const lock = locks.find(l => l.connected) ?? locks[0];
   const c = lock.c;
@@ -94,8 +98,17 @@ export function isomorph(pcm: Float32Array): Isomorph {
 
   return {
     analysis, harmony, multifractal: mfdfa(frameRms(pcm), { q: [1, 2, 3, 4, 5], minScale: Math.round(FPS) }),
-    rotation, locks, lock, target, bar, word, loop, loopCenter: loop && refinePeriodic(loop, c, 256), contour, address, depth,
+    rotation, locks, lock, profile, higuchi: higuchiCurve(analysis.features.amp), target, bar, word, loop, loopCenter: loop && refinePeriodic(loop, c, 256), contour, address, depth,
   };
+}
+
+/** log₂ zoom of the address at time t, eased between symbols. */
+export function depthAt(iso: Isomorph, t: number): number {
+  const { depth, bar } = iso;
+  const x = Math.max(0, Math.min(depth.length - 1, t / bar.slotSec));
+  const i = Math.min(depth.length - 1, Math.floor(x)), j = Math.min(depth.length - 1, i + 1);
+  const k = x - i;
+  return depth[i] + (depth[j] - depth[i]) * k * k * (3 - 2 * k);
 }
 
 /** The solved c as a signature for the real-time renderers (Julia and Sculpture read it). */

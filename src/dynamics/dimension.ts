@@ -135,6 +135,17 @@ export interface DimensionLock {
 /** Samples of r scanned along a ray. 1 itself is parabolic and left out. */
 const R_GRID = Array.from({ length: 40 }, (_, i) => 1.012 * (1.9 / 1.012) ** (i / 39));
 const LOCK_TOL = 1e-3;
+const coarseOn = (turns: number, r: number) => juliaDimension(cFromMultiplier(turns, r), { t1: 5, t2: 10, maxNodes: 1_000_000 }).dim;
+
+export interface RayProfile {
+  turns: number;
+  r: number[];
+  /** Coarse estimate of dim J at each r (biased by up to a few hundredths). */
+  dim: number[];
+}
+
+/** dim J along the ray ρ = turns, the function lockDimension inverts. */
+export const scanRay = (turns: number): RayProfile => ({ turns, r: R_GRID, dim: R_GRID.map(r => coarseOn(turns, r)) });
 
 /**
  * Fine measurement within a fixed budget: the cover has ≈ 2^(t2·dim) pieces, so t2 is chosen to
@@ -155,14 +166,14 @@ export function measureDimension(c: C, expected: number): number {
  * the result is corrected against the fine one: measure, shift the coarse target by the defect,
  * solve again.
  */
-export function lockDimension(turns: number, target: number): DimensionLock[] {
-  const coarse = (r: number) => juliaDimension(cFromMultiplier(turns, r), { t1: 5, t2: 10, maxNodes: 1_000_000 }).dim;
+export function lockDimension(turns: number, target: number, profile = scanRay(turns)): DimensionLock[] {
+  const coarse = (r: number) => coarseOn(turns, r);
   const fine = (r: number) => measureDimension(cFromMultiplier(turns, r), target);
   const make = (r: number, dim: number, clamped: boolean): DimensionLock => {
     const c = cFromMultiplier(turns, r);
     return { r, c, dim, connected: isConnected(c), clamped };
   };
-  const d = R_GRID.map(coarse);
+  const d = profile.dim;
   /** Root of coarse(r) = goal nearest to r0, or null when there is no crossing within two cells. */
   const root = (goal: number, i0: number): number | null => {
     for (const i of [i0, i0 - 1, i0 + 1, i0 - 2, i0 + 2]) {

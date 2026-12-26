@@ -1,5 +1,5 @@
 /**
- * Style registry: the seven real-time renderers and the contract between a renderer and its host.
+ * Style registry: the ten real-time renderers and the contract between a renderer and its host.
  * `Stage` (./stage.ts) is the reference host. Adding a style = one file exporting a StyleImpl, one
  * entry in STYLE_LIST, and the key in FractalType (core/types.ts).
  *
@@ -49,6 +49,9 @@ import { FLAME_STYLE } from './flame.ts';
 import { NEWTON_STYLE } from './newton.ts';
 import { LYAPUNOV_STYLE } from './lyapunov.ts';
 import { QJULIA_STYLE } from './qjulia.ts';
+import { ADDRESS_STYLE, LOOP_STYLE, type DeepFrame } from './solved.ts';
+import { DRAGON_STYLE } from './dragonStyle.ts';
+import type { Isomorph } from '../isomorph.ts';
 
 export type { RenderQuality } from './julia.ts';
 export type StyleTech = 'webgl2' | 'canvas2d';
@@ -78,6 +81,14 @@ type TargetOf<T extends StyleTech> = T extends 'webgl2' ? GLTarget : Canvas2DTar
 
 // ─── the renderer contract ────────────────────────────────────────────────────
 
+/** A solved track and its loudness / brightness in 2^order equal slices (slicesOf in cpu.ts). */
+export interface SolvedTrack {
+  iso: Isomorph;
+  order: number;
+  loud: Float32Array;
+  bright: Float32Array;
+}
+
 /** Per-song inputs, given to setSong(). All fields are cached per Analysis (cheap to rebuild). */
 export interface SongContext {
   analysis: Analysis;
@@ -90,6 +101,8 @@ export interface SongContext {
    * every 0.5 s, see audio/live.ts), not a new song. Keep eased state (don't snap or reset).
    */
   live?: boolean;
+  /** Present for whole tracks that were solved. Styles marked `solved` draw nothing without it. */
+  solved?: SolvedTrack | null;
 }
 
 export interface DrawParams {
@@ -124,6 +137,8 @@ export interface FractalRenderer {
   draw(p: DrawParams): boolean | void;
   /** The constant drawn last (Julia's c), for live readouts. */
   liveConstant?(): [number, number] | null;
+  /** Depth of the last frame, for the styles that zoom by themselves. */
+  deepFrame?(): DeepFrame | null;
   /** Free GL objects / buffers. Idempotent; safe after a context loss; never loses the context. */
   dispose(): void;
 }
@@ -149,6 +164,8 @@ export interface StyleMeta {
   dimension: StyleDimension;
   tech: StyleTech;
   interaction: StyleInteraction;
+  /** Needs a solved whole track: cannot draw live sound. */
+  solved?: boolean;
 }
 
 export interface StyleDef extends StyleMeta {
@@ -261,6 +278,18 @@ export const STYLE_LIST: readonly StyleDef[] = [
     key: 'julia', label: 'Julia', noun: 'Julia set', plural: 'Julia sets',
     blurb: 'The song’s own Julia set, z → z² + c', dimension: '2d', tech: 'webgl2', interaction: 'pan-zoom', 
   }, JULIA_STYLE),
+  define({
+    key: 'loop', label: 'Loop', noun: 'Endless zoom', plural: 'Endless zooms', solved: true,
+    blurb: 'One bar of rhythm as a zoom that never ends', dimension: '2d', tech: 'webgl2', interaction: 'pan-zoom',
+  }, LOOP_STYLE),
+  define({
+    key: 'address', label: 'Address', noun: 'Deep zoom', plural: 'Deep zooms', solved: true,
+    blurb: 'A dive to the one point that spells the track', dimension: '2d', tech: 'webgl2', interaction: 'pan-zoom',
+  }, ADDRESS_STYLE),
+  define({
+    key: 'dragon', label: 'Dragon', noun: 'Dragon curve', plural: 'Dragon curves', solved: true,
+    blurb: 'The whole track folded into the plane', dimension: '2d', tech: 'canvas2d', interaction: 'pan-zoom',
+  }, DRAGON_STYLE),
   define({
     key: 'tree', label: 'Tree', noun: 'Fractal tree', plural: 'Fractal trees',
     blurb: 'A branching tree grown from the song', dimension: '2d', tech: 'canvas2d', interaction: 'pan-zoom', 

@@ -4,7 +4,7 @@ import { getPalette, type Palette } from '../src/core/palettes.ts';
 import { iterationsForScale, lookOf, rasterDragon, rasterJulia, slicesOf, type JuliaJob } from '../src/cpu.ts';
 import type { FixC } from '../src/dynamics/fixed.ts';
 import { DeepJulia } from '../src/dynamics/perturb.ts';
-import { isomorphSignature, loopCamera, type Isomorph } from '../src/isomorph.ts';
+import { depthAt, isomorphSignature, loopCamera, type Isomorph } from '../src/isomorph.ts';
 import { FrameState } from '../src/render/frameState.ts';
 import { juliaC } from '../src/render/julia.ts';
 
@@ -35,13 +35,7 @@ export class Player {
 
   get duration(): number { return this.iso.analysis.stats.duration; }
 
-  /** log₂ zoom of the address at time t, eased between symbols. */
-  depthAt(t: number): number {
-    const { depth, bar } = this.iso;
-    const x = Math.max(0, Math.min(depth.length - 1, t / bar.slotSec));
-    const i = Math.min(depth.length - 1, Math.floor(x)), j = Math.min(depth.length - 1, i + 1);
-    return depth[i] + (depth[j] - depth[i]) * (x - i);
-  }
+  depthAt(t: number): number { return depthAt(this.iso, t); }
 
   /** The job behind a Julia-type picture (null for the dragon). t = null: the portrait. */
   job(engine: EngineName, t: number | null, width: number, height: number, taps: number, plain = false): JuliaJob | null {

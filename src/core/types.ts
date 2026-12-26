@@ -33,4 +33,4 @@ export interface Analysis {
 }
 
 /** Keys of the WebGL2 / Canvas2D renderers (src/render/registry.ts). */
-export type FractalType = 'julia' | 'tree' | 'walk' | 'flame' | 'newton' | 'lyapunov' | 'qjulia';
+export type FractalType = 'julia' | 'loop' | 'address' | 'dragon' | 'tree' | 'walk' | 'flame' | 'newton' | 'lyapunov' | 'qjulia';

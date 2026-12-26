@@ -12,7 +12,8 @@
     "test": "node --test --test-concurrency=8 'test/*.test.ts'",
     "check": "tsc --noEmit",
     "verify": "node cli/main.ts verify",
-    "web": "vite web"
+    "web": "vite web",
+    "build": "vite build web --outDir ../dist --emptyOutDir"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
