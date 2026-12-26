@@ -1,0 +1,19 @@
+[package]
+name = "fract"
+description = "Terminal app: hear, solve and draw a track as a dynamical system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["sound"]
+# playback; needs the ALSA headers to build on Linux
+sound = ["dep:cpal"]
+
+[dependencies]
+fract-core = { path = "../core" }
+cpal = { version = "0.16", optional = true }
+crossterm = "0.29"
+png = "0.17"
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "vorbis", "ogg", "wav", "aiff", "pcm", "adpcm"] }
