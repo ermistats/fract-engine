@@ -16,6 +16,7 @@
 import type { Analysis, SongStats } from '../core/types.ts';
 import { complexityOf } from '../core/derive.ts';
 import { cFromMultiplier } from '../dynamics/rotation.ts';
+import type { Tour } from '../dynamics/tour.ts';
 import type { Palette } from '../core/palettes.ts';
 import type { ViewFrame, ViewState } from './view.ts';
 import { profileOf } from './frameState.ts';
@@ -41,6 +42,8 @@ export interface JuliaSignature {
    * (dynamics/rotation.ts); used when θ and r were solved for, not styled.
    */
   param?: 'scaled' | 'multiplier';
+  /** Follow this path instead of resting at (θ, r); needs the playback time. */
+  tour?: Tour | null;
 }
 
 const TAU = Math.PI * 2;
@@ -52,6 +55,8 @@ const clampZ = (z: number) => Math.max(-2, Math.min(2, z));
 /** How far the music swings c: θ ± THETA_SWING per spread unit, r ± R_SWING (tanh). */
 export const JULIA_THETA_SWING = 0.085;
 export const JULIA_R_SWING = 0.03;
+/** The same inside a bulb, where c is given by λ, |λ| < 1: brightness across, loudness and beats outwards. */
+const TOUR_ACROSS = 0.42, TOUR_OUT = 0.3, TOUR_BEAT = 0.08;
 
 /**
  * Loudness gate on the brightness turn. `amp` is the song's own loudness scale (0 ≈ its quietest
@@ -132,11 +137,13 @@ const BRIGHT_HI = 4200;
  */
 export function juliaC(
   sig: JuliaSignature,
-  s: { amp: number; freq: number; meanAmp?: number; meanFreq?: number; pulse: number },
+  s: { amp: number; freq: number; meanAmp?: number; meanFreq?: number; pulse: number; time?: number | null },
 ): [number, number] {
   const zf = clampZ((s.freq - sig.meanFreq) / sig.freqSpread);
   const za = clampZ((s.amp - sig.meanAmp) / sig.ampSpread);
-  const theta = sig.theta + JULIA_THETA_SWING * zf * (calmQuiet ? juliaPresence(s.amp) : 1);
+  const presence = calmQuiet ? juliaPresence(s.amp) : 1;
+  if (sig.tour) return sig.tour.at(s.time ?? 0, -TOUR_OUT * Math.tanh(0.9 * za) - TOUR_BEAT * s.pulse, TOUR_ACROSS * zf * presence).c;
+  const theta = sig.theta + JULIA_THETA_SWING * zf * presence;
   const r = sig.r + JULIA_R_SWING * Math.tanh(0.9 * za) + 0.006 * s.pulse;
   if (sig.param === 'multiplier') return cFromMultiplier(theta / TAU, r);
   const wr = Math.cos(theta), wi = Math.sin(theta);

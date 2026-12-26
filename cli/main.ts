@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { INTERVAL_CLASSES } from '../src/audio/progression.ts';
 import { PALETTES, isPaletteId } from '../src/core/palettes.ts';
 import { toDecimal } from '../src/dynamics/fixed.ts';
 import { isomorph, type Isomorph } from '../src/isomorph.ts';
@@ -47,6 +48,7 @@ function report(iso: Isomorph, name: string): string {
     ['', ''],
     ['interval', iv ? `${iv.cents.toFixed(0)} cents ≈ ${iv.p}/${iv.q} (${iv.error >= 0 ? '+' : ''}${iv.error.toFixed(1)}), ${(iv.strength * 100).toFixed(0)} % of the harmony` : 'none heard'],
     ['  → rotation', `α turns by ${r.p}/${r.q}${r.fromInterval ? ` (Stern–Brocot ${iv!.path})` : ' (from brightness)'}: ${r.q} arms`],
+    ...(iso.harmony.progression.length > 1 ? [['over time', iso.harmony.progression.map(g => `${INTERVAL_CLASSES[g.cls].a}:${INTERVAL_CLASSES[g.cls].b} ${Math.round(g.end - g.start)}s`).join(', ')] as [string, string]] : []),
     ['loudness curve', `fractal dimension ${iso.target.toFixed(4)}`],
     ['  → Julia set', `dim_H = ${lock.dim.toFixed(4)} at |f′(α)| = ${lock.r.toFixed(4)}, ${lock.connected ? 'connected' : 'Cantor dust'}${lock.clamped ? ' (closest this ray allows)' : ''}`],
     ['  → c', `${c[0].toFixed(12)} ${c[1] < 0 ? '−' : '+'} ${Math.abs(c[1]).toFixed(12)}i`],

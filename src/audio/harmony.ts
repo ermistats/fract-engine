@@ -12,6 +12,7 @@
  */
 import { ANALYSIS_SR, fft } from './analyzer.ts';
 import { intervalRatio, type Rational } from '../dynamics/rotation.ts';
+import { decodeProgression, INTERVAL_CLASSES, vote, type HarmonySegment } from './progression.ts';
 
 const N = 8192;
 const HOP = 4096;
@@ -38,8 +39,10 @@ export interface Interval extends Rational {
 export interface Harmony {
   /** Whole-track interval; null for unpitched or single-voice sound. */
   interval: Interval | null;
-  /** The same per window of `windowSec`, for modulation. */
-  windows: (Interval | null)[];
+  /** Where the harmony dwells on what, over time; empty for unpitched or single-voice sound. */
+  progression: HarmonySegment[];
+  /** The votes behind it: per window of `windowSec`, the weight of each interval class. */
+  votes: Float64Array[];
   windowSec: number;
   /** Histogram over 0..1200 cents (whole track, sums to 1). */
   histogram: Float64Array;
@@ -139,28 +142,28 @@ export class SpectrumProbe {
 }
 
 /** Analyse mono PCM at ANALYSIS_SR. */
-export function analyzeHarmony(pcm: Float32Array, windowSec = 4): Harmony {
+export function analyzeHarmony(pcm: Float32Array, windowSec = 2): Harmony {
   const probe = new SpectrumProbe();
   const frames = Math.max(0, Math.floor((pcm.length - N) / HOP) + 1);
   const per = Math.max(1, Math.round((windowSec * ANALYSIS_SR) / HOP));
   const all = new Float64Array(1200);
-  const windows: (Interval | null)[] = [];
-  let win = new Float64Array(1200);
+  const votes: Float64Array[] = [];
+  let win = new Float64Array(INTERVAL_CLASSES.length);
   for (let f = 0; f < frames; f++) {
     const vs = probe.at(pcm, f * HOP);
     for (let i = 0; i < vs.length; i++) {
       for (let j = i + 1; j < vs.length; j++) {
         const hi = Math.max(vs[i].hz, vs[j].hz), lo = Math.min(vs[i].hz, vs[j].hz);
-        const x = Math.round(cents(hi / lo)) % 1200;
-        const w = Math.sqrt(vs[i].salience * vs[j].salience);
-        win[x] += w;
-        all[x] += w;
+        const x = cents(hi / lo) % 1200, w = Math.sqrt(vs[i].salience * vs[j].salience);
+        vote(win, x, w);
+        all[Math.round(x) % 1200] += w;
       }
     }
-    if ((f + 1) % per === 0 || f === frames - 1) { windows.push(modeOf(win)); win = new Float64Array(1200); }
+    if ((f + 1) % per === 0 || f === frames - 1) { votes.push(win); win = new Float64Array(INTERVAL_CLASSES.length); }
   }
   const interval = modeOf(all);
   let sum = 0;
   for (const v of all) sum += v;
-  return { interval, windows, windowSec: (per * HOP) / ANALYSIS_SR, histogram: sum > 0 ? all.map(v => v / sum) : all };
+  const sec = (per * HOP) / ANALYSIS_SR;
+  return { interval, progression: decodeProgression(votes, sec), votes, windowSec: sec, histogram: sum > 0 ? all.map(v => v / sum) : all };
 }

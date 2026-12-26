@@ -11,7 +11,7 @@ import { INK, mmss, Plot } from './plot.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const audio = $<HTMLAudioElement>('audio'), seek = $<HTMLInputElement>('seek'), play = $<HTMLButtonElement>('play');
-const solve = $<HTMLInputElement>('solve'), calm = $<HTMLInputElement>('calm'), status = $('status');
+const solve = $<HTMLInputElement>('solve'), follow = $<HTMLInputElement>('follow'), calm = $<HTMLInputElement>('calm'), status = $('status');
 
 interface Track { name: string; pcm: Float32Array; solved: SolvedTrack }
 let track: Track | null = null;
@@ -93,7 +93,7 @@ const plain = (file: string) => file.replace(/\.[^.]+$/, '');
 /** Hand the current track to the stage and the panel. */
 function show(): void {
   if (!track) return;
-  const signature = solve.checked ? isomorphSignature(track.solved.iso) : null;
+  const signature = solve.checked ? isomorphSignature(track.solved.iso, { follow: follow.checked }) : null;
   stage.setTrack(track.solved.iso.analysis, { signature, solved: track.solved });
   maths.setTrack({ iso: track.solved.iso, pcm: track.pcm }, signature, solve.checked);
   wave.dirty = true;
@@ -160,6 +160,7 @@ function sync(): void {
   for (const o of solvedMenu.options) if (isFractalType(o.value)) o.disabled = on && !!styleDef(o.value).solved;
   const isJulia = style === 'julia' || style === 'qjulia';
   solve.disabled = on || !isJulia;
+  follow.disabled = on || style !== 'julia' || !solve.checked || !track?.solved.iso.harmony.progression.length;
   calm.disabled = style !== 'julia';
   // the menu already shows the name of a song picked there
   $('name').textContent = on ? live.label : songs.value ? '' : track?.name ?? '';
@@ -257,7 +258,7 @@ function paint(p: Palette): void {
   wave.dirty = true;
   wake();
 }
-solve.onchange = show;
+solve.onchange = follow.onchange = () => { sync(); show(); };
 calm.onchange = () => { setJuliaCalmQuiet(calm.checked); show(); };
 
 // ─── view, panels, keys ───────────────────────────────────────────────────────
