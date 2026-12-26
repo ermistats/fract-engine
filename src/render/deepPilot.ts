@@ -115,7 +115,7 @@ export class DeepPilot {
     return true;
   }
 
-  private enter(c: C): void {
+  enter(c: C): void {
     const s = this.view.state;
     this.deep = new DeepView([s.x * JULIA_SCALE, -s.y * JULIA_SCALE], JULIA_SCALE / s.zoom, c, this.symbols);
     this.view.rechart(s.x, s.y, s.zoom);
@@ -139,7 +139,7 @@ export class DeepPilot {
   }
 
   /** Back to plain coordinates. */
-  private leave(): void {
+  leave(): void {
     const d = this.deep!, [re, im] = d.center, zoom = JULIA_SCALE / 2 ** d.log2Scale, turn = Math.atan2(Math.sin(d.angle), Math.cos(d.angle));
     this.deep = null;
     // undo the chart: p = centre + R(turn)·q / zoom, in y-down world units
