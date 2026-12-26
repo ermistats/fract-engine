@@ -1,21 +1,12 @@
 /** The right-hand panel: what the engine measured, what it solved, and what it is doing right now. */
-import { FPS } from '../src/audio/analyzer.ts';
-import { SpectrumProbe, type Voice } from '../src/audio/harmony.ts';
-import { INTERVAL_CLASSES } from '../src/audio/progression.ts';
-import type { LiveFeed } from '../src/audio/live.ts';
-import { usableBpm } from '../src/audio/rhythm.ts';
-import type { Palette } from '../src/core/palettes.ts';
-import type { Analysis, FractalType } from '../src/core/types.ts';
-import { TAU, type C } from '../src/dynamics/complex.ts';
-import { toDecimal } from '../src/dynamics/fixed.ts';
-import { beta } from '../src/dynamics/itinerary.ts';
-import type { DeepView } from '../src/dynamics/deepView.ts';
-import { attractingCycle, cFromMultiplier, intervalRatio, multiplierOf } from '../src/dynamics/rotation.ts';
-import { depthAt, type Isomorph } from '../src/isomorph.ts';
-import { juliaC, juliaSignature, type JuliaSignature } from '../src/render/julia.ts';
 import {
-  flameSignature, lyapunovPattern, newtonSignature, profileOf, qjuliaC, qjuliaSong, treeDepth, type StageSignal,
-} from '../src/render/index.ts';
+  attractingCycle, beta, cFromMultiplier, FPS, INTERVAL_CLASSES, intervalRatio, multiplierOf, TAU, voicesAt, type Analysis, type C, type DeepView, type Isomorph, type Motion,
+} from './engine.ts';
+import type { LiveFeed } from './live.ts';
+import type { Palette } from './palettes.ts';
+import type { FractalType } from './render/registry.ts';
+import { depthAt } from './render/solved.ts';
+import type { StageSignal } from './render/stage.ts';
 import { BULB, DEEP_VIEW, EQUATIONS } from './formulas.ts';
 import { complex, INK, mmss, noteName, Plot } from './plot.ts';
 
@@ -100,13 +91,11 @@ function mandelbrot(cx: number, cy: number, scale: number, w: number, h: number,
 export class MathsPanel {
   private track: PanelTrack | null = null;
   private analysis: Analysis | null = null;
-  private sig: JuliaSignature | null = null;
+  private motion: Motion | null = null;
   private solved = true;
   private style: FractalType = 'julia';
   private accent: string = INK.text;
   private palette: Palette | null = null;
-  private readonly probe = new SpectrumProbe();
-  private voices: Voice[] = [];
   private lastProbe = 0;
 
   private readonly secs: Section[] = [];
@@ -146,11 +135,7 @@ export class MathsPanel {
   private planeImg: HTMLCanvasElement | null = null;
   private loupeImg: HTMLCanvasElement | null = null;
   private loupeWin = { cx: 0, cy: 0, half: 1 };
-  private path: Float32Array = new Float32Array(0);
-  /** Where c rests in each segment of the harmony, when it follows it. */
-  private rests: C[] = [];
-  private re = '';
-  private im = '';
+  private path: Float64Array = new Float64Array(0);
   private lit = -1;
 
   constructor(root: HTMLElement) {
@@ -252,24 +237,20 @@ export class MathsPanel {
     this.why.textContent = EQUATIONS[s].why;
   }
 
-  /** A new track or none (live sound), and the signature c is drawn from. */
-  setTrack(track: PanelTrack | null, sig: JuliaSignature | null, solved: boolean): void {
+  /** A new track or none (live sound), and what moves its c. */
+  setTrack(track: PanelTrack | null, motion: Motion | null, solved: boolean): void {
     const same = track === this.track;
     this.track = track;
     this.solved = solved;
     this.analysis = track?.iso.analysis ?? null;
-    this.sig = sig ?? (this.analysis && juliaSignature(this.analysis));
+    this.motion = motion;
     for (const s of this.secs) if (s.need) { s.need.hidden = !!track; s.body.hidden = !track; }
     if (!same && track) {
-      const { address } = track.iso;
-      this.re = toDecimal(address.re, address.bits, Math.floor(address.bits / LOG2_10));
-      this.im = toDecimal(address.im, address.bits, Math.floor(address.bits / LOG2_10));
       this.lit = -1;
       this.bits.forEach((e, i) => { e.textContent = String(track.iso.word[i]); e.className = track.iso.word[i] ? 'one' : ''; });
     }
-    this.path = this.pathOfC();
-    const tour = this.sig?.tour;
-    this.rests = tour ? tour.stops.map(s => tour.at((s.start + s.end) / 2).c) : [];
+    // changes of bulb take seconds: more steps when there are any
+    this.path = motion?.path(motion.stops.length ? 2400 : 400) ?? new Float64Array(0);
     this.loupeImg = null;
     this.stale();
   }
@@ -278,30 +259,10 @@ export class MathsPanel {
     for (const p of [this.path40, this.lanes, this.spec, this.hist, this.dwell, this.plane, this.loupe, this.orbit, this.dimPlot, this.higPlot, this.tape, this.dive, this.dial]) p.dirty = true;
   }
 
-  /** c over the track in 400 bins of mean loudness and brightness. */
-  private pathOfC(): Float32Array {
-    const a = this.analysis, s = this.sig;
-    if (!a || !s) return new Float32Array(0);
-    // changes of bulb take seconds: more bins when there are any
-    const { amp, freq } = a.features, N = Math.min(s.tour ? 2400 : 400, amp.length), out = new Float32Array(2 * N);
-    for (let k = 0; k < N; k++) {
-      const i0 = Math.floor((k * amp.length) / N), i1 = Math.max(i0 + 1, Math.floor(((k + 1) * amp.length) / N));
-      let x = 0, y = 0;
-      for (let i = i0; i < i1; i++) { x += amp[i]; y += freq[i]; }
-      const c = juliaC(s, { amp: x / (i1 - i0), freq: y / (i1 - i0), pulse: 0, time: (i0 + i1) / 2 / FPS });
-      out[2 * k] = c[0];
-      out[2 * k + 1] = c[1];
-    }
-    return out;
-  }
-
-  /** The c on display: the renderer's own when it has one on this plane, else the signature's. */
+  /** The c on display. */
   private cNow(fr: PanelFrame): C | null {
     if (this.track && (this.style === 'loop' || this.style === 'address')) return this.track.iso.lock.c;
-    if (this.style === 'julia' && fr.signal?.c) return fr.signal.c;
-    const s = this.sig, g = fr.signal;
-    if (!s) return fr.signal?.c ?? null;
-    return g ? juliaC(s, g) : juliaC(s, { amp: s.meanAmp, freq: s.meanFreq, pulse: 0, time: fr.t });
+    return fr.signal?.c ?? null;
   }
 
   frame(fr: PanelFrame): void {
@@ -328,17 +289,17 @@ export class MathsPanel {
   // ─── equation ───────────────────────────────────────────────────────────────
 
   private styleRows(fr: PanelFrame, c: C | null): [string, string][] {
-    const iso = this.track?.iso, a = this.analysis, g = fr.signal, s = this.sig;
+    const iso = this.track?.iso, g = fr.signal;
     const deep = g?.deep;
     switch (this.style) {
       case 'julia': {
         if (!c) return [['c', 'listening…']];
-        const w = multiplierOf(c), at = s?.tour?.at(fr.t ?? 0);
-        if (s?.tour && at) {
-          const stop = s.tour.stops[at.stop];
+        const w = multiplierOf(c), at = this.motion?.stop(fr.t ?? 0);
+        if (at) {
+          const { stop, inside } = at;
           return [
             ['c', complex(c[0], c[1])],
-            ['bulb', at.lambda ? `${stop.p}/${stop.q}, ${stop.q} arms` : `changing to ${stop.p}/${stop.q}`],
+            ['bulb', inside ? `${stop.p}/${stop.q}, ${stop.q} arms` : `changing to ${stop.p}/${stop.q}`],
             ['λ at rest', f(stop.lambda, 4)],
             ['dim J at rest / track', `${f(stop.dim, 4)}${stop.clamped ? ' (nearest)' : ''} / ${f(iso!.target, 4)}`],
           ];
@@ -383,45 +344,6 @@ export class MathsPanel {
         const n = 65536, k = Math.floor(((fr.t ?? 0) / iso.analysis.stats.duration) * n);
         return [['order', '16'], ['cells', n.toLocaleString('en')], ['slice', `${k.toLocaleString('en')}, ${((iso.analysis.stats.duration / n) * 1000).toFixed(2)} ms each`]];
       }
-      case 'qjulia': {
-        if (!a || !s || !g) return [['c', g?.c ? complex(...g.c) : '…']];
-        const q = qjuliaC({ ...qjuliaSong(a), theta: s.theta }, g);
-        return [
-          ['c (1, i)', `${f(q.c[0], 4)}, ${f(q.c[1], 4)}`], ['c (j, k)', `${f(q.c[2], 4)}, ${f(q.c[3], 4)}`],
-          ['tilt out of the slice', `${f(q.psi / TAU, 4)} turns`], ['fourth coordinate', f(q.w0, 4)],
-        ];
-      }
-      case 'newton': {
-        if (!a || !s) return [['roots', '…']];
-        const m = newtonSignature(a, s.hue);
-        return [
-          ['degree of p', String(m.n)], ['a', `${f(m.aMag, 3)} · e^(${f(m.aArg, 3)} i)`],
-          ['|1 − a|, error per step', f(Math.hypot(1 - m.aMag * Math.cos(m.aArg), m.aMag * Math.sin(m.aArg)), 3)],
-          ['root radii', [...m.radius].map(v => v.toFixed(2)).join(' ')],
-          ...(fr.t !== null ? [['section', `${Math.min(m.n, 1 + Math.floor((fr.t / a.stats.duration) * m.n))} of ${m.n}`] as [string, string]] : []),
-        ];
-      }
-      case 'lyapunov': {
-        if (!a) return [['r sequence', '…']];
-        const m = lyapunovPattern(a, profileOf(a).onset);
-        return [
-          ['weights A → B', [...m.pattern].slice(0, 4).map(v => v.toFixed(2)).join(' ')],
-          ['', [...m.pattern].slice(4).map(v => v.toFixed(2)).join(' ')],
-          ['accent contrast', f(m.contrast, 2)], ['pattern', m.fallback ? 'by tempo (accents too even)' : 'from the accents'],
-        ];
-      }
-      case 'flame': {
-        if (!a) return [['maps', '…']];
-        const m = flameSignature(a), k = m.maps.map(x => x.s);
-        return [['maps', String(m.n)], ['rotational symmetry', `${m.sym}-fold`], ['contraction', `${f(Math.min(...k), 3)} to ${f(Math.max(...k), 3)}`],
-          ['probabilities', m.maps.map(x => (x.weight / m.weightSum).toFixed(2)).join(' ')]];
-      }
-      case 'tree': {
-        if (!a) return [['depth', '…']];
-        const d = treeDepth(a.stats.complexity);
-        return [['depth', String(d)], ['tips', (2 ** d).toLocaleString('en')], ['from dimension', f(a.stats.complexity, 4)]];
-      }
-      case 'walk': return a ? [['steps', a.features.amp.length.toLocaleString('en')], ['steps a second', f(FPS, 2)]] : [['steps', '…']];
     }
   }
 
@@ -443,17 +365,18 @@ export class MathsPanel {
     if (key !== this.whereKey && now - this.whereAt > (full ? 120 : 330)) {
       this.whereKey = key;
       this.whereAt = now;
-      const z = d.coordinate(digits);
-      const show = (v: bigint) => { const s = toDecimal(v, z.bits, digits); return s.length > 190 ? `${s.slice(0, 80)} … ${s.slice(-100)}` : s; };
-      this.where.textContent = `${show(z.re)}  ${show(z.im)} i${digits < need ? `  (first ${digits} of ${need.toLocaleString('en')} digits)` : `  (${need.toLocaleString('en')} digits)`}`;
+      const [re, im] = d.coordinate(digits).map(s => (s.length > 190 ? `${s.slice(0, 80)} … ${s.slice(-100)}` : s));
+      this.where.textContent = `${re}  ${im} i${digits < need ? `  (first ${digits} of ${need.toLocaleString('en')} digits)` : `  (${need.toLocaleString('en')} digits)`}`;
     }
     if (!(fr.active || p.dirty) || !p.begin()) return;
     const w = 9, mid = p.w / 2;
-    for (let i = d.k - Math.ceil(mid / w); i <= d.k + mid / w && i < d.n; i++) {
-      if (i < 0) continue;
+    const from = d.k - Math.ceil(mid / w);
+    d.address(from, d.k + Math.ceil(mid / w)).forEach((symbol, j) => {
+      if (symbol < 0) return;
+      const i = from + j;
       p.g.fillStyle = i < d.k ? this.accent : INK.line2;
-      p.g.fillRect(mid + (i - d.k) * w + 1, d.symbol(i) ? 4 : 23, w - 2, 17);
-    }
+      p.g.fillRect(mid + (i - d.k) * w + 1, symbol ? 4 : 23, w - 2, 17);
+    });
     p.line(mid, 0, mid, p.h, INK.text);
   }
 
@@ -467,9 +390,9 @@ export class MathsPanel {
       ? [['loudness', feed.amp], ['brightness', feed.freq], ['spread', feed.tex]]
       : [['loudness', a?.amp ?? null], ['brightness', a?.freq ?? null], ['spread', a?.texture ?? null]];
     const get = (s: ArrayLike<number>, i: number) => (feed ? (i < 0 || i <= feed.frames - s.length ? NaN : s[i % s.length]) : i < 0 ? NaN : s[i] ?? NaN);
-    const st = feed?.snapshot?.stats ?? this.analysis?.stats;
+    const st = feed?.snapshot ?? this.analysis?.stats;
     if (st) {
-      const t = fr.t ?? 0, bars = t / ((60 / usableBpm(st.bpm)) * 4);
+      const t = fr.t ?? 0, bars = t / ((60 / (st.bpm >= 40 && st.bpm <= 260 ? st.bpm : 120)) * 4);
       this.sigRows.set([
         ['tempo', `${Math.round(st.bpm)} BPM`],
         feed ? ['heard', `${feed.heardSec.toFixed(0)} s`] : ['bar.beat', `${Math.floor(bars) + 1}.${Math.floor((bars % 1) * 4) + 1}`],
@@ -497,35 +420,35 @@ export class MathsPanel {
     if (!p.begin()) return;
     this.lastProbe = now;
     const t = fr.t ?? tr.iso.analysis.stats.duration / 2;
-    this.voices = this.probe.around(tr.pcm, t);
+    const { voices, spectrum, binHz } = voicesAt(tr.pcm, t);
     const lo = Math.log2(50), hi = Math.log2(6000), H = p.h - 26;
     const X = (hz: number) => ((Math.log2(hz) - lo) / (hi - lo)) * p.w;
     const Y = (db: number) => 12 + H * Math.min(1, Math.max(0, -db / 80));
     for (const hz of [100, 200, 500, 1000, 2000, 5000]) { p.line(X(hz), 12, X(hz), 12 + H); p.text(hz < 1000 ? `${hz}` : `${hz / 1000}k`, X(hz), p.h - 2, INK.text3, 'center'); }
     // loudest bin per pixel column
     const col = new Float32Array(Math.ceil(p.w)).fill(-120);
-    for (let k = 4; k < this.probe.mag.length; k++) {
-      const x = X(k * this.probe.binHz);
-      if (x >= 0 && x < p.w) col[Math.floor(x)] = Math.max(col[Math.floor(x)], 20 * Math.log10(this.probe.mag[k] + 1e-9));
+    for (let k = 4; k < spectrum.length; k++) {
+      const x = X(k * binHz);
+      if (x >= 0 && x < p.w) col[Math.floor(x)] = Math.max(col[Math.floor(x)], 20 * Math.log10(spectrum[k] + 1e-9));
     }
     for (let x = 1; x < col.length; x++) if (col[x] === -120) col[x] = col[x - 1];
     p.path(col.length, x => x + 0.5, x => Y(col[x]), INK.text2, 1);
     // strongest first; a name that would sit on another is left out
     const named: number[] = [];
-    this.voices.forEach((v, i) => {
+    voices.forEach((v, i) => {
       const x = Math.min(p.w - 12, Math.max(12, X(v.hz)));
       p.line(X(v.hz), 12, X(v.hz), 12 + H, this.accent, i ? [3, 3] : []);
       if (named.some(n => Math.abs(n - x) < 26)) return;
       named.push(x);
       p.text(noteName(v.hz), x, 9, INK.text, 'center');
     });
-    const [a, b] = [...this.voices].sort((x, y) => y.salience - x.salience);
+    const [a, b] = [...voices].sort((x, y) => y.salience - x.salience);
     let iv = '–';
     if (a && b) {
       const c = Math.abs(1200 * Math.log2(a.hz / b.hz)) % 1200;
       if (c > 40 && c < 1160) { const r = intervalRatio(c); iv = `${c.toFixed(0)} cents ≈ ${r.p}/${r.q}`; } else iv = 'unison or octave';
     }
-    this.specRows.set([['voices', this.voices.map(v => `${v.hz.toFixed(1)} Hz`).join('  ') || 'none'], ['strongest pair', iv]]);
+    this.specRows.set([['voices', voices.map(v => `${v.hz.toFixed(1)} Hz`).join('  ') || 'none'], ['strongest pair', iv]]);
   }
 
   private drawHistogram(): void {
@@ -603,7 +526,7 @@ export class MathsPanel {
       p.g.setLineDash([2, 3]);
       p.path(pts.length, i => X(pts[i][0]), i => Y(pts[i][1]), INK.text3, 1);
       p.g.setLineDash([]);
-      if (this.rests.length) for (const r of this.rests) p.dot(X(r[0]), Y(r[1]), 3.5, INK.text, true);
+      if (this.motion?.stops.length) for (const { c: [re, im] } of this.motion.stops) p.dot(X(re), Y(im), 3.5, INK.text, true);
       else for (const l of iso.locks) p.dot(X(l.c[0]), Y(l.c[1]), l === iso.lock ? 5 : 3.5, l === iso.lock ? INK.text : INK.text3, true);
     }
     p.dot(X(c[0]), Y(c[1]), 3, this.accent);
@@ -633,7 +556,7 @@ export class MathsPanel {
   private window() {
     const iso = this.track?.iso;
     const pts = [...this.path];
-    if (iso && this.solved && !this.rests.length) pts.push(...iso.lock.c);
+    if (iso && this.solved && !this.motion?.stops.length) pts.push(...iso.lock.c);
     if (!pts.length) return { cx: -0.2, cy: 0.6, half: 0.45 };
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let i = 0; i < pts.length; i += 2) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); y0 = Math.min(y0, pts[i + 1]); y1 = Math.max(y1, pts[i + 1]); }
@@ -682,7 +605,7 @@ export class MathsPanel {
     const w = multiplierOf(c);
     const al: C = [(w.r * Math.cos(TAU * w.turns)) / 2, (w.r * Math.sin(TAU * w.turns)) / 2], be = beta(c);
     this.orbitRows.set([
-      ['orbit of 0', cyc ? `settles on a ${cyc.period}-cycle` : green ? `escapes after ${n} steps` : 'bounded, slow to settle'],
+      ['orbit of 0', cyc ? `settles on a ${cyc.points.length}-cycle` : green ? `escapes after ${n} steps` : 'bounded, slow to settle'],
       green && !cyc ? ['Green’s function G(c)', green.toExponential(2)] : ['cycle multiplier', cyc ? f(cyc.multiplier, 4) : '–'],
       ['J is', green && !cyc ? 'dust (a Cantor set)' : 'connected'],
       ['α', complex(al[0], al[1], 4)],
@@ -697,7 +620,7 @@ export class MathsPanel {
     p.g.globalAlpha = 1;
     p.g.fillStyle = INK.text2;
     for (let i = 0; i < n; i++) p.g.fillRect(X(x[i]) - 0.75, Y(y[i]) - 0.75, 1.5, 1.5);
-    if (cyc && cyc.period > 1) {
+    if (cyc && cyc.points.length > 1) {
       const z = cyc.points;
       p.g.setLineDash([3, 3]);
       p.path(z.length + 1, i => X(z[i % z.length][0]), i => Y(z[i % z.length][1]), this.accent, 1);
@@ -728,10 +651,10 @@ export class MathsPanel {
     p.g.beginPath();
     p.g.rect(x0, y0 - 4, x1 - x0, y1 - y0 + 8);
     p.g.clip();
-    p.path(iso.profile.r.length, i => X(iso.profile.r[i]), i => Y(iso.profile.dim[i]), INK.text);
+    p.path(iso.ray.r.length, i => X(iso.ray.r[i]), i => Y(iso.ray.dim[i]), INK.text);
     p.g.restore();
     for (const l of iso.locks) p.dot(X(l.r), Y(l.dim), l === iso.lock ? 4 : 3, l === iso.lock ? INK.text : INK.text3, true);
-    if (this.solved && !this.rests.length) { const r = Math.max(1, Math.min(1.9, multiplierOf(c).r)); p.line(X(r), y0, X(r), y1, this.accent); }
+    if (this.solved && !this.motion?.stops.length) { const r = Math.max(1, Math.min(1.9, multiplierOf(c).r)); p.line(X(r), y0, X(r), y1, this.accent); }
   }
 
   private drawHiguchi(): void {
@@ -757,7 +680,7 @@ export class MathsPanel {
     const lit = t === null ? 0 : Math.ceil(depth / LOG2_10);
     if (lit !== this.lit) {
       this.lit = lit;
-      [this.re, this.im].forEach((s, i) => {
+      [iso.address.re, iso.address.im].forEach((s, i) => {
         const cut = Math.min(s.length, s.indexOf('.') + 1 + lit);
         this.digits[i][0].textContent = s.slice(0, cut);
         this.digits[i][1].textContent = s.slice(cut) + (i ? ' i' : '');

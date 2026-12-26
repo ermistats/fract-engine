@@ -13,43 +13,58 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  rust:
     strategy:
       fail-fast: false
       matrix:
-        node: [22, 26] # the oldest supported, and the current LTS
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - run: rustup update stable --no-self-update && rustup default stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev
+      # the CUDA kernel's source is tested on the CPU: the runners have no NVIDIA card
+      - run: cargo test --release --workspace --features fract-cuda/kernel-on-cpu
+      - run: cargo run --release -p fract -- verify
+      - run: cargo run --release -p fract -- render synth:groove --engine address --at 40 --size 640x480 --out address.png
+      - uses: actions/upload-artifact@v7
         with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      - run: npm test
+          name: fract-${{ runner.os }}
+          path: |
+            target/release/fract
+            target/release/fract.exe
+            address.png
 
-  build:
+  cuda: # compiles the kernel with NVIDIA's compiler and checks the committed PTX is up to date
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends nvidia-cuda-toolkit
+      - run: nvcc --version && nvcc -ptx -O3 -arch=sm_60 -o julia.ptx crates/cuda/kernels/julia.cu
+      - uses: actions/upload-artifact@v7
+        with:
+          name: julia-ptx
+          path: julia.ptx
+      - run: diff <(grep -v '^//' julia.ptx) <(grep -v '^//' crates/cuda/kernels/julia.ptx)
+
+  page: # built from the Rust engine, its shaders compared with the CPU in Chrome with software GL
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: rustup update stable --no-self-update && rustup default stable && rustup target add wasm32-unknown-unknown
       - run: npm ci
-      - run: npm run check
       - run: npm run build
-
-  gpu: # the shaders, in the runner's Chrome with software GL
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-      - run: npm ci
-      - run: npm run test:gpu
+      - run: npm run check
+      - run: npm test

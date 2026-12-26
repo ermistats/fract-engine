@@ -1,5 +1,5 @@
 /** The equations, as MathML. */
-import type { FractalType } from '../src/core/types.ts';
+import type { FractalType } from './render/registry.ts';
 
 const i = (s: string) => `<mi>${s}</mi>`, n = (s: string | number) => `<mn>${s}</mn>`, o = (s: string) => `<mo>${s}</mo>`;
 /** Leading and trailing spaces are kept (MathML trims plain ones). */
@@ -54,35 +54,5 @@ math(i('k'), o('='), sup(n(2), i('v')), i('m'), o(','), i('m'), t(' odd'), o(':'
       math(under(o('∑'), t('time')), sup(i('μ'), i('q')), o('='), under(o('∑'), t('plane')), sup(i('μ'), i('q')), t(' for every '), i('q')),
     ],
     why: 'Fold a strip of paper in half again and again, then open every crease to a right angle. Crease k turns by t; slice k of the track gets one cell of the plane, and no cell is used twice.',
-  },
-  qjulia: {
-    eq: [
-      math(sub(i('q'), row(i('n'), o('+'), n(1))), o('='), subsup(i('q'), i('n'), n(2)), o('+'), i('c'), o(','), i('q'), o('∈'), i('ℍ')),
-      math(i('d'), o('≥'), frac(row(abs(i('q')), i('ln'), abs(i('q'))), row(n(2), abs(sup(i('q'), o('′'))))) ),
-    ],
-    why: 'The same map on quaternions, cut by a three-dimensional slice and walked along each ray by the distance estimate d.',
-  },
-  newton: {
-    eq: [math(i('z'), o('←'), i('z'), o('−'), i('a'), frac(row(i('p'), par(i('z'))), row(sup(i('p'), o('′')), par(i('z')))), o('+'), i('κ'), o(','), i('p'), o('='), under(o('∏'), i('k')), par(i('z'), o('−'), sub(i('r'), i('k'))))],
-    why: 'One root per section of the track, as far out as that section is loud. A pixel takes the colour of the root it falls into.',
-  },
-  lyapunov: {
-    eq: [
-      math(sub(i('x'), row(i('n'), o('+'), n(1))), o('='), sub(i('r'), i('n')), sub(i('x'), i('n')), par(n(1), o('−'), sub(i('x'), i('n')))),
-      math(i('λ'), o('='), under(i('lim'), i('N')), frac(n(1), i('N')), under(o('∑'), i('n')), i('ln'), abs(sub(i('r'), i('n')), par(n(1), o('−'), n(2), sub(i('x'), i('n'))))),
-    ],
-    why: 'The accents of the bar decide how rₙ alternates between the two axes. Colour is order (λ < 0), dark is chaos.',
-  },
-  flame: {
-    eq: [math(i('x'), o('←'), under(o('∑'), i('j')), sub(i('v'), row(i('m'), i('j'))), sub(i('V'), i('j')), par(sub(i('A'), i('m')), i('x')), o(','), i('m'), o('∼'), i('P'))],
-    why: 'A chaos game: jump through a randomly chosen map m again and again, and expose every landing on a logarithmic density.',
-  },
-  tree: {
-    eq: [math(sub(i('ℓ'), row(i('d'), o('+'), n(1))), o('='), i('s'), sub(i('ℓ'), i('d')), o(','), sub(i('θ'), row(i('d'), o('+'), n(1))), o('='), sub(i('θ'), i('d')), o('±'), i('φ'), par(t('brightness')))],
-    why: 'Every branch splits in two. The dimension of the loudness curve sets how many times.',
-  },
-  walk: {
-    eq: [math(sub(i('x'), row(i('n'), o('+'), n(1))), o('='), sub(i('x'), i('n')), o('+'), sub(i('a'), i('n')), sup(i('e'), row(i('i'), sub(i('θ'), i('n')))), o(','), sub(i('θ'), i('n')), o('∝'), sub(i('z'), t('bright')))],
-    why: 'One step per frame of music: loudness is the length, brightness the heading.',
   },
 };

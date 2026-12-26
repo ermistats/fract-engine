@@ -1,0 +1,10 @@
+[package]
+name = "fract-core"
+description = "Music to dynamical systems: Julia sets solved from a track's intervals, fractal dimension and rhythm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+num-bigint = "0.4"

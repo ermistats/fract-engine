@@ -1,0 +1,23 @@
+{
+  "name": "fract-web",
+  "version": "0.2.0",
+  "private": true,
+  "description": "A page for the engine",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "engine": "cargo build --release -p fract-wasm --target wasm32-unknown-unknown",
+    "dev": "npm run engine && vite",
+    "build": "npm run engine && vite build",
+    "check": "tsc --noEmit",
+    "test": "node test/run.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~5.9.0",
+    "vite": "^7.0.0"
+  }
+}

@@ -1,13 +1,13 @@
 # fract-engine
 
-Music in, dynamical systems out. The engine analyses a track and then **solves** for a Julia set whose invariants match it, instead of mapping loudness to a colour or pitch to a slider. It is a TypeScript library with a terminal app, ten real-time WebGL2 / Canvas2D renderers, and a local page that shows the maths as it happens.
+Music in, dynamical systems out. The engine analyses a track and then **solves** for a Julia set whose invariants match it, instead of mapping loudness to a colour or pitch to a slider.
 
-No runtime dependencies. Node ≥ 22.18 runs the TypeScript as it is; there is no build step.
+It is written in Rust: audio analysis, dynamics in f64 and in arbitrary precision, a terminal app, and an optional CUDA backend for large pictures and films. It runs on Windows, macOS and Linux as one program, about 3 MB, that needs nothing installed. A small web page shows the maths live.
 
 ```sh
 git clone https://github.com/ermistats/fract-engine && cd fract-engine
-node cli/main.ts play song.mp3          # needs ffmpeg for anything but .wav
-node cli/main.ts play synth:groove      # no file at hand
+cargo run --release -- play song.mp3
+cargo run --release -- play synth:groove      # no file at hand
 ```
 
 ![A bar of rhythm as an endless zoom](docs/img/loop.gif)
@@ -43,7 +43,7 @@ The derivations are in [docs/THEORY.md](docs/THEORY.md), the architecture and au
 
 ## Does it hold up?
 
-`node cli/main.ts verify` checks every claim against a closed form, a published value or a slower exact computation. A selection (all of it: [docs/VALIDATION.md](docs/VALIDATION.md)):
+`fract verify` checks every claim against a closed form, a published value or a slower exact computation. A selection (all of it: [docs/VALIDATION.md](docs/VALIDATION.md)):
 
 | Check | Reference | Measured |
 |---|---|---|
@@ -60,13 +60,13 @@ The derivations are in [docs/THEORY.md](docs/THEORY.md), the architecture and au
 ```
 fract play    <track> [--engine julia|loop|address|dragon] [--mute] [--from s]
 fract analyze <track> [--json]
-fract render  <track> [--engine …] [--at s] [--size 1200x900] [--out file.png]
+fract render  <track> [--engine …] [--at s] [--size 1200x900] [--samples 4] [--out file.png]
+fract movie   <track> [--engine …] [--size 1920x1080] [--fps 60] [--out film.mp4]
+fract gpu     checks an NVIDIA card against the CPU and measures it
 fract verify  [group …]
 ```
 
-(`npm link` gives you the `fract` command; otherwise `node cli/main.ts`.)
-
-While playing: `1`–`4` switch engine, space pauses, ←/→ seek (with ffplay), `q` quits.
+`cargo install --path crates/cli` gives you the `fract` command. It reads mp3, m4a, flac, ogg, wav and aiff by itself; only `movie` needs ffmpeg, and without it writes the frames as PNGs. While playing: `1`–`4` switch engine, space pauses, ←/→ seek, `q` quits.
 
 | Engine | What you see |
 |---|---|
@@ -80,7 +80,7 @@ While playing: `1`–`4` switch engine, space pauses, ←/→ seek (with ffplay)
 *`dragon`: 49 seconds of music, 2¹⁸ slices of time, one cell each. Brightness is loudness, colour is the spectral centroid. The dark arm at the top right is the track's quiet opening.*
 
 ```
-$ node cli/main.ts analyze synth:groove
+$ fract analyze synth:groove
 
   interval        694 cents ≈ 3/2 (+7.6), 22 % of the harmony
     → rotation    α turns by 1/3 (Stern–Brocot RL): 3 arms
@@ -91,30 +91,49 @@ $ node cli/main.ts analyze synth:groove
     → cycle       period 8, |Λ| = 1287.36
 ```
 
+## CUDA
+
+`render` and `movie` draw on an NVIDIA card when there is one (`--device cpu` keeps them off it). The reference orbit is computed in arbitrary precision on the CPU; the card follows every pixel through it in f64, with the same linear blocks and rebasing as the CPU engine, in launches of about a tenth of a second so that Windows does not reset it. Nothing from CUDA is needed to build, and only the driver to run: the kernel is committed as PTX, which CI compiles again from [`julia.cu`](crates/cuda/kernels/julia.cu) and compares.
+
+The runners have no NVIDIA card, so CI compiles the same source for the CPU and compares its pictures with the Rust engine. `fract gpu` does that comparison on a real card.
+
+On an RTX 4070 under Windows 11, 1920 × 1080 with 4 samples a pixel:
+
+| | CPU | GPU | Pixels that differ | Control: 2 % larger view |
+|---|---|---|---|---|
+| Julia | 219 ms | 32 ms | 0.000 % | 10.2 % |
+| Loop, 10¹⁰× | 479 ms | 81 ms | 0.000 % | 10.4 % |
+| Address, a quarter down | 784 ms | 127 ms | 0.000 % | 8.6 % |
+| Address, at the end | 722 ms | 128 ms | 0.000 % | 14.3 % |
+
+A pixel differs when a channel is more than two levels apart. The CPU side uses every core.
+
 ## The page
 
-`npm install && npm run web`, then open the address it prints.
+The same engine as a WebAssembly module, with WebGL2 shaders. It needs Rust's `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`) and Node:
+
+```sh
+cd web && npm install && npm run dev
+```
 
 ![Controls, the fractal, and the maths](docs/img/page.png)
 
-Controls on the left: a file, or any audio you put in `songs/` (ignored by git), ten fractals in two menus, and at the foot one button for the microphone, another tab and downloading the picture. The small bar on the picture zooms and turns it, and every new track gets a random palette. Maths on the right, live: the equation being iterated with its current values, the spectrum with the voices found in it, the interval histogram, c on the parameter plane with the ray it was solved on, the critical orbit, dim J against r, the bar and the contour as symbols, and the digits of the track's own point lighting up as the zoom needs them.
+Controls on the left: a file, or any audio you put in `songs/` (ignored by git), the four fractals, and at the foot one button for the microphone, another tab and downloading the picture. The small bar on the picture zooms and turns it, and every new track gets a random palette. Maths on the right, live: the equation being iterated with its current values, the spectrum with the voices found in it, the interval histogram, c on the parameter plane with the ray it was solved on, the critical orbit, dim J against r, the bar and the contour as symbols, and the digits of the track's own point lighting up as the zoom needs them.
 
-Julia zooms without limit, and **stays on its detail while the music moves c**. Hold **+** to dive: it aims at the nearest point of the set and then follows an address spelled by the track. In the picture above the zoom is 10⁶⁸ and the song is mid-way. The orbit is computed backwards, where errors shrink, so ordinary float64 does it at any depth; big numbers are only used to print the coordinate ([how](docs/THEORY.md#6-a-view-that-follows-c)). At 10¹²⁰⁵ the float32 GPU picture still agrees with the CPU on 99.9 % of the pixels.
+Julia zooms without limit, and **stays on its detail while the music moves c**. Hold **+** to dive: it aims at the nearest point of the set and then follows an address spelled by the track. In the picture above the zoom is 10⁵⁷, a third of the way into the song. The orbit is computed backwards, where errors shrink, so ordinary float64 does it at any depth; big numbers are only used to print the coordinate ([how](docs/THEORY.md#6-a-view-that-follows-c)). At 10¹²⁰⁵ the float32 GPU picture still agrees with the CPU on 99.9 % of the pixels.
 
 Everything stays in the browser: no file and no sound is uploaded.
 
 ## Library
 
-```ts
-import { encloseDimension, isomorph, lockDimension, DeepJulia } from './src/index.ts';
+```rust
+use fract_core::{dimension, isomorph::isomorph, pressure};
 
-const iso = isomorph(pcm);                        // Float32Array, mono, 22 050 Hz
-iso.lock.c;                                       // the solved constant
-encloseDimension([-1, 0]);                        // { dim: 1.2684, lo: 1.2664, hi: 1.2705, … }
-lockDimension(1 / 3, 1.4);                        // every c on that ray with dimension 1.4
+let iso = isomorph(&pcm);                                        // mono f32 at 22 050 Hz
+iso.lock.c;                                                      // the solved constant
+pressure::enclose_dimension([-1.0, 0.0], &Default::default());   // dim 1.2684 and its bounds
+dimension::lock_dimension(1.4, &dimension::scan_ray(1.0 / 3.0)); // every c on that ray with dimension 1.4
 ```
-
-The real-time renderers live behind one contract in `src/render/registry.ts`, with a framework-free host in `src/render/stage.ts`.
 
 ## Limits
 
@@ -127,16 +146,23 @@ The real-time renderers live behind one contract in `src/render/registry.ts`, wi
 
 ## On real recordings
 
-`npm run bench` scores the engine against [GuitarSet](docs/BENCHMARK.md), 120 annotated guitar excerpts. Tempo is right on 59 % (75 % allowing doubles and halves). The solved interval is among the three commonest ones played in 92 % of the accompaniments, and no better than a guess in solos.
+`cargo run --release -p fract-bench` scores the engine against [GuitarSet](docs/BENCHMARK.md), 120 annotated guitar excerpts. Tempo is right on 59 % (75 % allowing doubles and halves). The solved interval is among the three commonest ones played in 92 % of the accompaniments, and no better than a guess in solos.
 
 ## Development
 
 ```sh
-npm install      # typescript, vite and node types, for checking and the web page only
-npm test
-npm run check    # types
-npm run test:gpu # the shaders against the CPU engine, in headless Chrome with software GL
+cargo test --release --workspace   # against closed forms, published values and exact arithmetic
+cd web && npm test                 # the shaders against the engine, in headless Chrome
 ```
+
+| | |
+|---|---|
+| [`crates/core`](crates/core) | Analysis, dynamics, solver, pictures, self-checks. No I/O, one dependency (big integers) |
+| [`crates/cli`](crates/cli) | The `fract` program: decoding, sound, terminal, PNG, films |
+| [`crates/cuda`](crates/cuda) | The CUDA kernel and its host |
+| [`crates/wasm`](crates/wasm) | The core for the browser |
+| [`crates/bench`](crates/bench) | Scores against annotated recordings |
+| [`web`](web) | The page: shaders, controls, plots |
 
 ## Licence
 

@@ -1,0 +1,13 @@
+[package]
+name = "fract-bench"
+description = "Tempo, voices and intervals scored against annotated recordings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+fract-core = { path = "../core" }
+hound = "3.5"
+serde_json = "1"

@@ -1,0 +1,17 @@
+[workspace]
+members = ["crates/core", "crates/cli", "crates/cuda", "crates/wasm", "crates/bench"]
+resolver = "3"
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/ermistats/fract-engine"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

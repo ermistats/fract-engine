@@ -7,6 +7,10 @@ const DIR = join(import.meta.dirname, '../songs');
 const AUDIO = /\.(mp3|m4a|aac|flac|ogg|opus|wav)$/i;
 
 export default defineConfig({
+  // the engine is outside this folder
+  server: { fs: { allow: ['..'] } },
+  worker: { format: 'es' },
+  build: { target: 'es2022' },
   plugins: [{
     name: 'songs',
     apply: 'serve',
