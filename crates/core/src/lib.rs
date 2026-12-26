@@ -16,5 +16,6 @@ pub mod perturb;
 pub mod pressure;
 pub mod raster;
 pub mod rotation;
+pub mod skip;
 pub mod tour;
 pub mod verify;

@@ -58,7 +58,8 @@ pub struct Sampler {
     iter: usize,
 }
 
-type Symbols = Box<dyn FnMut() -> u8 + Send + Sync>;
+/// Where the address a view follows on J gets its symbols from.
+pub type Symbols = Box<dyn FnMut() -> u8 + Send + Sync>;
 
 pub struct DeepView {
     c: C,
@@ -103,6 +104,10 @@ impl DeepView {
     pub fn c(&self) -> C {
         self.c
     }
+    /// Continue with other symbols from here on.
+    pub fn set_symbols(&mut self, symbols: Symbols) {
+        self.symbols = symbols;
+    }
     /// Index of the symbol the view sits on.
     pub fn symbol_index(&self) -> usize {
         self.k
@@ -121,8 +126,9 @@ impl DeepView {
     pub fn angle(&self) -> f64 {
         self.sigma[1].atan2(self.sigma[0]) - self.arg_a
     }
-    pub fn symbol(&self, i: usize) -> u8 {
-        u8::from(!crate::complex::is_principal(self.z[i]))
+    /// Symbol i of the centre's address: which half-plane its i-th iterate lies in. None past the kept orbit.
+    pub fn symbol(&self, i: usize) -> Option<u8> {
+        self.z.get(i).filter(|_| i <= self.n).map(|z| u8::from(!crate::complex::is_principal(*z)))
     }
     /// How much further it makes sense to zoom, log₂: 0 when nothing of J is near.
     pub fn headroom(&self) -> f64 {

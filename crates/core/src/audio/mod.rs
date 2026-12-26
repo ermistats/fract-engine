@@ -2,6 +2,7 @@
 pub mod analyzer;
 pub mod fft;
 pub mod harmony;
+pub mod live;
 pub mod multifractal;
 pub mod progression;
 pub mod resample;

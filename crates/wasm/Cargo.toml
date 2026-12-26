@@ -1,0 +1,13 @@
+[package]
+name = "fract-wasm"
+description = "The engine for the browser: a plain WebAssembly module, used by web/engine.ts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+fract-core = { path = "../core" }

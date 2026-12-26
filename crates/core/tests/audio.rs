@@ -1,10 +1,13 @@
 //! The audio side against what the TypeScript engine answered (tests/golden/audio.txt).
+use fract_core::audio::analyzer::analyze;
 use fract_core::audio::harmony::{self, Probe};
+use fract_core::audio::live::Live;
 use fract_core::audio::multifractal::mfdfa;
 use fract_core::audio::resample::resample;
 use fract_core::audio::synth::{Groove, cascade, dyad, groove};
 use fract_core::audio::{analyzer, progression};
 use fract_core::isomorph::isomorph;
+use fract_core::motion::{Motion, Rest};
 
 const GOLDEN: &str = include_str!("golden/audio.txt");
 
@@ -142,4 +145,61 @@ fn silence_and_scraps() {
     }
     assert!(isomorph(&vec![0.0; 66150]).lock.dim.is_finite());
     assert!(progression::decode(&[], 2.0).is_empty());
+}
+
+/// Sound arriving hop by hop ends up measured like the same sound as a file.
+#[test]
+fn live_sound() {
+    let pcm = groove(&Groove { bpm: 126.0, bars: 20, ..Groove::default() });
+    let whole = analyze(&pcm).stats;
+    let mut live = Live::default();
+    let (mut last, mut beats, mut snapshots) = (None, 0, 0);
+    for (i, hop) in pcm.chunks_exact(512).enumerate() {
+        let m = live.hop(hop);
+        assert!([m.amp, m.freq, m.tex, m.onset].iter().all(|v| (0.0..=1.0).contains(v)));
+        beats += usize::from(m.onset > 0.6);
+        if i % 22 == 21 {
+            if let Some(a) = live.snapshot() {
+                assert!(live.heard() >= 3.0);
+                snapshots += 1;
+                last = Some(a);
+            }
+        }
+    }
+    let s = last.expect("a snapshot").stats;
+    assert!(snapshots > 50 && beats > 40, "{snapshots} snapshots, {beats} beats");
+    near(s.bpm, whole.bpm, 3.0);
+    near(s.brightness / whole.brightness, 1.0, 0.05);
+    near(s.energy, whole.energy, 0.05);
+    near(s.complexity, whole.complexity, 0.05);
+    // silence adds nothing to the window
+    let heard = live.heard();
+    let quiet = (0..200).map(|_| live.hop(&[0.0; 512])).last().unwrap();
+    assert!(!quiet.sounding && quiet.amp <= 0.02 && live.heard() < heard + 0.2);
+    live.snapshot();
+    assert!(live.snapshot().is_none());
+}
+
+/// What moves c: at the track's means nothing does, and beats decay.
+#[test]
+fn motion() {
+    let iso = isomorph(&groove(&Groove { bars: 16, ..Groove::default() }));
+    let a = &iso.analysis;
+    let lock = Rest::Lock { turns: iso.rotation.turns(), r: iso.lock.r };
+    let mut m = Motion::new(a);
+    let c = m.c(&lock, 0.0);
+    near(c[0], iso.lock.c[0], 1e-12);
+    near(c[1], iso.lock.c[1], 1e-12);
+    assert!(!m.update(a, 0.02, None, false), "the portrait stands still");
+    let mut beats = 0;
+    for i in 0..600 {
+        let before = m.pulse;
+        assert!(m.update(a, 0.02, Some(f64::from(i) * 0.02), true));
+        beats += usize::from(m.pulse > before + 0.3);
+        assert!((0.0..=1.0).contains(&m.pulse));
+    }
+    assert!(beats > 10, "{beats} beats");
+    near(m.phase, 12.0, 1e-9);
+    // after pausing everything comes to rest
+    assert!((0..200).any(|_| !m.update(a, 0.02, Some(12.0), false)) && m.pulse == 0.0);
 }

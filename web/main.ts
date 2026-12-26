@@ -1,11 +1,9 @@
-/** The test page: a track in, one of ten fractals out, and the maths beside it. */
-import { ANALYSIS_SR } from '../src/audio/analyzer.ts';
-import { live, LiveSupport } from '../src/audio/live.ts';
-import { getPalette, PALETTES, type Palette } from '../src/core/palettes.ts';
-import { isomorphSignature } from '../src/isomorph.ts';
-import { setJuliaCalmQuiet } from '../src/render/julia.ts';
-import { isFractalType, Stage, STYLE_LIST, styleDef, type SolvedTrack, type StageSignal } from '../src/render/index.ts';
-import type { FractalType } from '../src/core/types.ts';
+/** The test page: a track in, one of four fractals out, and the maths beside it. */
+import { SAMPLE_RATE, type SolvedTrack } from './engine.ts';
+import { live, LiveSupport } from './live.ts';
+import { getPalette, PALETTES, type Palette } from './palettes.ts';
+import { isFractalType, STYLE_LIST, styleDef, type FractalType } from './render/registry.ts';
+import { Stage, type StageSignal } from './render/stage.ts';
 import { MathsPanel } from './maths.ts';
 import { INK, mmss, Plot } from './plot.ts';
 
@@ -65,7 +63,7 @@ async function load(name: string, bytes: () => Promise<ArrayBuffer>, url: () => 
   try {
     const pcm = await decode(await bytes());
     if (mine !== ticket) return;
-    if (pcm.length < ANALYSIS_SR) throw new Error('That is shorter than a second.');
+    if (pcm.length < SAMPLE_RATE) throw new Error('That is shorter than a second.');
     say('Solving…');
     const solved = await analyse(pcm);
     if (mine !== ticket) return;
@@ -83,7 +81,7 @@ async function load(name: string, bytes: () => Promise<ArrayBuffer>, url: () => 
 }
 
 async function decode(file: ArrayBuffer): Promise<Float32Array> {
-  const buf = await new OfflineAudioContext(1, 1, ANALYSIS_SR).decodeAudioData(file);
+  const buf = await new OfflineAudioContext(1, 1, SAMPLE_RATE).decodeAudioData(file);
   const mono = new Float32Array(buf.length);
   for (let c = 0; c < buf.numberOfChannels; c++) buf.getChannelData(c).forEach((v, i) => { mono[i] += v / buf.numberOfChannels; });
   return mono;
@@ -93,9 +91,8 @@ const plain = (file: string) => file.replace(/\.[^.]+$/, '');
 /** Hand the current track to the stage and the panel. */
 function show(): void {
   if (!track) return;
-  const signature = solve.checked ? isomorphSignature(track.solved.iso, { follow: follow.checked }) : null;
-  stage.setTrack(track.solved.iso.analysis, { signature, solved: track.solved });
-  maths.setTrack({ iso: track.solved.iso, pcm: track.pcm }, signature, solve.checked);
+  stage.setTrack(track.solved, { solved: solve.checked, follow: follow.checked, calm: calm.checked });
+  maths.setTrack({ iso: track.solved.iso, pcm: track.pcm }, stage.motion, solve.checked);
   wave.dirty = true;
   wake();
 }
@@ -140,7 +137,7 @@ async function listen(kind: 'mic' | 'display'): Promise<void> {
     say(kind === 'mic' ? 'Asking for the microphone…' : 'Pick a tab and leave its audio on…');
     await live.start(kind);
     if (styleDef(style).solved) pick('julia');
-    stage.setLive(live, track?.solved.iso.analysis);
+    stage.setLive(live);
     maths.setTrack(null, null, false);
   } catch (err) {
     say((err as Error).message, true);
@@ -157,25 +154,24 @@ function sync(): void {
   const on = listening();
   $('stop').hidden = !on;
   $('transport').hidden = on || !track;
-  for (const o of solvedMenu.options) if (isFractalType(o.value)) o.disabled = on && !!styleDef(o.value).solved;
-  const isJulia = style === 'julia' || style === 'qjulia';
-  solve.disabled = on || !isJulia;
+  for (const o of menu.options) if (isFractalType(o.value)) o.disabled = on && !!styleDef(o.value).solved;
+  solve.disabled = on || style !== 'julia';
   follow.disabled = on || style !== 'julia' || !solve.checked || !track?.solved.iso.harmony.progression.length;
   calm.disabled = style !== 'julia';
   // the menu already shows the name of a song picked there
   $('name').textContent = on ? live.label : songs.value ? '' : track?.name ?? '';
   if (on) say(live.snapshot ? (live.sounding ? 'Listening' : 'No sound coming in') : `Listening: ${Math.min(3, live.heardSec).toFixed(1)} of 3 s before the first picture`);
 }
-const more = $<HTMLButtonElement>('more'), menu = $('menu');
+const more = $<HTMLButtonElement>('more'), extras = $('menu');
 function openMenu(on: boolean): void {
-  menu.hidden = !on;
+  extras.hidden = !on;
   more.setAttribute('aria-expanded', String(on));
-  if (on) menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ focusVisible: false } as FocusOptions);
+  if (on) extras.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ focusVisible: false } as FocusOptions);
 }
-more.onclick = () => openMenu(menu.hidden);
-document.addEventListener('pointerdown', e => { if (!menu.hidden && !(e.target as Element).closest('.foot')) openMenu(false); });
-menu.addEventListener('click', () => openMenu(false));
-menu.parentElement!.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { openMenu(false); more.focus(); e.stopPropagation(); } });
+more.onclick = () => openMenu(extras.hidden);
+document.addEventListener('pointerdown', e => { if (!extras.hidden && !(e.target as Element).closest('.foot')) openMenu(false); });
+extras.addEventListener('click', () => openMenu(false));
+extras.parentElement!.addEventListener('keydown', e => { if (e.key === 'Escape' && !extras.hidden) { openMenu(false); more.focus(); e.stopPropagation(); } });
 $('mic').onclick = () => void listen('mic');
 $('tab').onclick = () => void listen('display');
 $('stop').onclick = () => { stopLive(); show(); say(''); };
@@ -212,13 +208,9 @@ function drawWave(): void {
 
 // ─── fractal, palette, parameters ─────────────────────────────────────────────
 
-const SOLVED: FractalType[] = ['julia', 'loop', 'address', 'dragon', 'qjulia'];
-const ORDER = [...SOLVED, ...STYLE_LIST.map(s => s.key).filter(k => !SOLVED.includes(k))];
-const solvedMenu = $<HTMLSelectElement>('solvedStyles'), drivenMenu = $<HTMLSelectElement>('drivenStyles');
-for (const [menu, keys] of [[solvedMenu, SOLVED], [drivenMenu, ORDER.slice(SOLVED.length)]] as const) {
-  const none = new Option('Choose…', '');
-  none.hidden = true;
-  menu.append(none, ...keys.map(k => new Option(styleDef(k).label, k)));
+const menu = $<HTMLSelectElement>('styles');
+menu.append(...STYLE_LIST.map(s => new Option(s.label, s.key)));
+{
   let byPointer = false;
   menu.onpointerdown = () => { byPointer = true; };
   menu.onchange = () => {
@@ -232,11 +224,7 @@ function pick(key: FractalType): void {
   if (listening() && styleDef(key).solved) return;
   // there is no reset button: another fractal (setStyle) or another track starts from the home view
   style = key;
-  // one fractal at a time: the other menu goes back to "Choose…"
-  for (const [menu, mine] of [[solvedMenu, SOLVED.includes(key)], [drivenMenu, !SOLVED.includes(key)]] as const) {
-    menu.value = mine ? key : '';
-    menu.classList.toggle('on', mine);
-  }
+  menu.value = key;
   $('blurb').textContent = `${styleDef(key).blurb}.`;
   const { rotatable } = styleDef(key);
   $('turnL').hidden = $('turnR').hidden = !rotatable;
@@ -259,7 +247,7 @@ function paint(p: Palette): void {
   wake();
 }
 solve.onchange = follow.onchange = () => { sync(); show(); };
-calm.onchange = () => { setJuliaCalmQuiet(calm.checked); show(); };
+calm.onchange = () => { live.meter.calm = calm.checked; if (!listening()) show(); };
 
 // ─── view, panels, keys ───────────────────────────────────────────────────────
 
@@ -298,7 +286,7 @@ addEventListener('keydown', e => {
   // these use the space bar themselves
   if (e.key === ' ' && (el instanceof HTMLButtonElement || type === 'checkbox' || el.tagName === 'SUMMARY')) return;
   if (e.key === ' ') toggle();
-  else if (/^[0-9]$/.test(e.key)) { const k = ORDER[(Number(e.key) + 9) % 10]; if (k) pick(k); }
+  else if (/^[0-9]$/.test(e.key)) { const s = STYLE_LIST[Number(e.key) - 1]; if (s) pick(s.key); }
   else if (e.key === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 5);
   else if (e.key === 'ArrowRight') audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
   else if (e.key === '[') side('left');

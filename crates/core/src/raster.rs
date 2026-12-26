@@ -52,6 +52,11 @@ impl Look {
     }
 }
 
+/// The colouring of a pixel as bytes.
+pub fn bytes(c: Rgb) -> [u8; 3] {
+    c.map(|v| (unit(v) * 255.0).round() as u8)
+}
+
 fn unit(v: f64) -> f64 {
     v.clamp(0.0, 1.0)
 }
@@ -132,10 +137,6 @@ pub fn taps(n: usize) -> Vec<[f64; 2]> {
             (0..side * side).map(|k| [at(k % side), at(k / side)]).collect()
         }
     }
-}
-
-fn bytes(c: Rgb) -> [u8; 3] {
-    c.map(|v| (unit(v) * 255.0).round() as u8)
 }
 
 pub fn julia(j: &JuliaJob, engine: &DeepJulia) -> Vec<u8> {

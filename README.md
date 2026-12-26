@@ -110,28 +110,30 @@ A pixel differs when a channel is more than two levels apart. The CPU side uses 
 
 ## The page
 
-`npm install && npm run web`, then open the address it prints.
+The same engine as a WebAssembly module, with WebGL2 shaders. It needs Rust's `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`) and Node:
+
+```sh
+cd web && npm install && npm run dev
+```
 
 ![Controls, the fractal, and the maths](docs/img/page.png)
 
-Controls on the left: a file, or any audio you put in `songs/` (ignored by git), ten fractals in two menus, and at the foot one button for the microphone, another tab and downloading the picture. The small bar on the picture zooms and turns it, and every new track gets a random palette. Maths on the right, live: the equation being iterated with its current values, the spectrum with the voices found in it, the interval histogram, c on the parameter plane with the ray it was solved on, the critical orbit, dim J against r, the bar and the contour as symbols, and the digits of the track's own point lighting up as the zoom needs them.
+Controls on the left: a file, or any audio you put in `songs/` (ignored by git), the four fractals, and at the foot one button for the microphone, another tab and downloading the picture. The small bar on the picture zooms and turns it, and every new track gets a random palette. Maths on the right, live: the equation being iterated with its current values, the spectrum with the voices found in it, the interval histogram, c on the parameter plane with the ray it was solved on, the critical orbit, dim J against r, the bar and the contour as symbols, and the digits of the track's own point lighting up as the zoom needs them.
 
-Julia zooms without limit, and **stays on its detail while the music moves c**. Hold **+** to dive: it aims at the nearest point of the set and then follows an address spelled by the track. In the picture above the zoom is 10⁶⁸ and the song is mid-way. The orbit is computed backwards, where errors shrink, so ordinary float64 does it at any depth; big numbers are only used to print the coordinate ([how](docs/THEORY.md#6-a-view-that-follows-c)). At 10¹²⁰⁵ the float32 GPU picture still agrees with the CPU on 99.9 % of the pixels.
+Julia zooms without limit, and **stays on its detail while the music moves c**. Hold **+** to dive: it aims at the nearest point of the set and then follows an address spelled by the track. In the picture above the zoom is 10⁵⁷, a third of the way into the song. The orbit is computed backwards, where errors shrink, so ordinary float64 does it at any depth; big numbers are only used to print the coordinate ([how](docs/THEORY.md#6-a-view-that-follows-c)). At 10¹²⁰⁵ the float32 GPU picture still agrees with the CPU on 99.9 % of the pixels.
 
 Everything stays in the browser: no file and no sound is uploaded.
 
 ## Library
 
-```ts
-import { encloseDimension, isomorph, lockDimension, DeepJulia } from './src/index.ts';
+```rust
+use fract_core::{dimension, isomorph::isomorph, pressure};
 
-const iso = isomorph(pcm);                        // Float32Array, mono, 22 050 Hz
-iso.lock.c;                                       // the solved constant
-encloseDimension([-1, 0]);                        // { dim: 1.2684, lo: 1.2664, hi: 1.2705, … }
-lockDimension(1 / 3, 1.4);                        // every c on that ray with dimension 1.4
+let iso = isomorph(&pcm);                                        // mono f32 at 22 050 Hz
+iso.lock.c;                                                      // the solved constant
+pressure::enclose_dimension([-1.0, 0.0], &Default::default());   // dim 1.2684 and its bounds
+dimension::lock_dimension(1.4, &dimension::scan_ray(1.0 / 3.0)); // every c on that ray with dimension 1.4
 ```
-
-The real-time renderers live behind one contract in `src/render/registry.ts`, with a framework-free host in `src/render/stage.ts`.
 
 ## Limits
 
@@ -144,14 +146,13 @@ The real-time renderers live behind one contract in `src/render/registry.ts`, wi
 
 ## On real recordings
 
-`npm run bench` scores the engine against [GuitarSet](docs/BENCHMARK.md), 120 annotated guitar excerpts. Tempo is right on 59 % (75 % allowing doubles and halves). The solved interval is among the three commonest ones played in 92 % of the accompaniments, and no better than a guess in solos.
+`cargo run --release -p fract-bench` scores the engine against [GuitarSet](docs/BENCHMARK.md), 120 annotated guitar excerpts. Tempo is right on 59 % (75 % allowing doubles and halves). The solved interval is among the three commonest ones played in 92 % of the accompaniments, and no better than a guess in solos.
 
 ## Development
 
 ```sh
-cargo test --release     # against closed forms, published values and exact arithmetic
-npm install && npm run web    # the page
-npm test && npm run test:gpu  # its TypeScript, and its shaders in headless Chrome
+cargo test --release --workspace   # against closed forms, published values and exact arithmetic
+cd web && npm test                 # the shaders against the engine, in headless Chrome
 ```
 
 | | |
@@ -159,7 +160,9 @@ npm test && npm run test:gpu  # its TypeScript, and its shaders in headless Chro
 | [`crates/core`](crates/core) | Analysis, dynamics, solver, pictures, self-checks. No I/O, one dependency (big integers) |
 | [`crates/cli`](crates/cli) | The `fract` program: decoding, sound, terminal, PNG, films |
 | [`crates/cuda`](crates/cuda) | The CUDA kernel and its host |
-| [`src`](src), [`web`](web) | WebGL renderers and the page, in TypeScript |
+| [`crates/wasm`](crates/wasm) | The core for the browser |
+| [`crates/bench`](crates/bench) | Scores against annotated recordings |
+| [`web`](web) | The page: shaders, controls, plots |
 
 ## Licence
 

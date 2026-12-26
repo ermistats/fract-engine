@@ -34,8 +34,8 @@ fn status(p: &Player, engine: Engine, t: f64, ms: f64) -> [String; 3] {
     let bars = t / (8.0 * iso.bar.slot);
     let detail = match engine {
         Engine::Julia => {
-            let c = m.c(iso, p.tour.as_ref(), t);
-            let now = p.tour.as_ref().map(|tour| {
+            let c = m.c(&p.rest, t);
+            let now = p.rest.tour().map(|tour| {
                 let (s, rest) = tour.stops[tour.at(t, [0.0; 2]).stop];
                 (u64::from(s.p), u64::from(s.q), rest.dim)
             });

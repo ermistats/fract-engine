@@ -172,10 +172,19 @@ fn percentile(x: &[f64], q: f64, gate: Option<&[bool]>) -> f64 {
     *v.select_nth_unstable_by(k, f64::total_cmp).1
 }
 
-/// Into 0..1 between two gated quantiles.
-fn normalize(x: &[f64], gate: &[bool], lo: f64, hi: f64) -> Vec<f64> {
-    let (a, b) = (percentile(x, lo, Some(gate)), percentile(x, hi, Some(gate)));
-    x.iter().map(|v| if b - a > 1e-9 { ((v - a) / (b - a)).clamp(0.0, 1.0) } else { 0.5 }).collect()
+/// v into 0..1 between two bounds.
+pub fn between(v: f64, [a, b]: [f64; 2]) -> f64 {
+    if b - a > 1e-9 { ((v - a) / (b - a)).clamp(0.0, 1.0) } else { 0.5 }
+}
+
+/// How raw measures were mapped to features: the silence threshold (dBFS) and the bounds of loudness (dB),
+/// brightness and spread (log₂ Hz). Live sound maps new frames with the same numbers.
+#[derive(Clone, Copy, Debug)]
+pub struct Norm {
+    pub threshold: f64,
+    pub amp: [f64; 2],
+    pub freq: [f64; 2],
+    pub tex: [f64; 2],
 }
 
 /// Silent frames keep the last sounding value, so silence does not jerk the timbre curves.
@@ -262,10 +271,10 @@ fn onset_rate(onset: &[f64], gate: &[bool], duration: f64) -> f64 {
 }
 
 pub fn analyze(pcm: &[f32]) -> Analysis {
-    analyze_frames(&frames(pcm), pcm.len() as f64 / SAMPLE_RATE)
+    analyze_frames(&frames(pcm), pcm.len() as f64 / SAMPLE_RATE).0
 }
 
-pub fn analyze_frames(raw: &[Frame], duration: f64) -> Analysis {
+pub fn analyze_frames(raw: &[Frame], duration: f64) -> (Analysis, Norm) {
     let n = raw.len();
     let db: Vec<f64> = raw.iter().map(|f| 20.0 * (f.rms + 1e-9).log10()).collect();
     let thr = SILENCE_DB.max(percentile(&db, 0.95, None) - GATE_BELOW_REF_DB);
@@ -276,13 +285,17 @@ pub fn analyze_frames(raw: &[Frame], duration: f64) -> Analysis {
     }
 
     let floor: Vec<f64> = db.iter().map(|v| v.max(thr - 6.0)).collect();
-    let mut amp = normalize(&smooth(&floor, 2.0), &gate, 0.05, 0.97);
+    let normalize = |x: Vec<f64>, hi: f64| {
+        let b = [percentile(&x, 0.05, Some(&gate)), percentile(&x, hi, Some(&gate))];
+        (x.into_iter().map(|v| between(v, b)).collect::<Vec<f64>>(), b)
+    };
+    let (mut amp, amp_bounds) = normalize(smooth(&floor, 2.0), 0.97);
     let timbre = |f: fn(&Frame) -> f64| {
         let mut v: Vec<f64> = raw.iter().map(|x| f(x).max(40.0).log2()).collect();
         hold(&mut v, &gate);
-        normalize(&smooth(&v, 2.0), &gate, 0.05, 0.95)
+        normalize(smooth(&v, 2.0), 0.95)
     };
-    let (freq, texture) = (timbre(|f| f.centroid), timbre(|f| f.bandwidth));
+    let ((freq, freq_bounds), (texture, tex_bounds)) = (timbre(|f| f.centroid), timbre(|f| f.bandwidth));
     for (a, g) in amp.iter_mut().zip(&gate) {
         if !g {
             *a = a.min(0.02);
@@ -320,7 +333,8 @@ pub fn analyze_frames(raw: &[Frame], duration: f64) -> Analysis {
         mean_tex: mean(&texture),
     };
     let f32s = |v: Vec<f64>| v.into_iter().map(|x| x as f32).collect();
-    Analysis { features: Features { amp: f32s(amp), freq: f32s(freq), texture: f32s(texture) }, stats }
+    let norm = Norm { threshold: thr, amp: amp_bounds, freq: freq_bounds, tex: tex_bounds };
+    (Analysis { features: Features { amp: f32s(amp), freq: f32s(freq), texture: f32s(texture) }, stats }, norm)
 }
 
 impl Analysis {
@@ -337,12 +351,17 @@ impl Analysis {
     }
     /// Onset strength per frame, 0..1: loudness jumps over 70 ms, scaled by their 96th percentile.
     pub fn onsets(&self) -> Vec<f32> {
+        let (raw, top) = self.jumps();
+        raw.into_iter().map(|x| (f64::from(x) / top).min(1.0) as f32).collect()
+    }
+    /// The loudness jumps, and what counts as a strong one.
+    pub(crate) fn jumps(&self) -> (Vec<f32>, f64) {
         const LAG: usize = 3;
         let a = &self.features.amp;
         let raw: Vec<f32> = (0..a.len()).map(|i| if i < LAG { 0.0 } else { (f64::from(a[i]) - f64::from(a[i - LAG])).max(0.0) as f32 }).collect();
         let mut sorted = raw.clone();
         sorted.sort_unstable_by(f32::total_cmp);
         let top = sorted.get((a.len() as f64 * 0.96) as usize).copied().filter(|x| *x > 0.0).map_or(1e-3, |x| f64::from(x).max(1e-3));
-        raw.into_iter().map(|x| (f64::from(x) / top).min(1.0) as f32).collect()
+        (raw, top)
     }
 }

@@ -5,9 +5,11 @@ use fract_core::dimension::{cover_dimension, lock_dimension, scan_ray};
 use fract_core::dragon::dragon;
 use fract_core::fixed::to_decimal;
 use fract_core::itinerary::{decode, depth_profile, encode, periodic_point, precision_for, refine_periodic};
-use fract_core::perturb::DeepJulia;
+use fract_core::complex::mul;
+use fract_core::perturb::{DeepJulia, Reference};
 use fract_core::pressure::{Options, determinant_dimension, enclose_dimension};
 use fract_core::rotation::{c_from_multiplier, interval_ratio, multiplier_of};
+use fract_core::skip::SkipTable;
 use fract_core::tour::{Stop, Tour};
 
 struct Row(Vec<&'static str>);
@@ -157,4 +159,32 @@ fn bulbs_and_the_way_between() {
         near(x.c[0], r.f(4), 1e-12);
         near(x.c[1], r.f(5), 1e-12);
     }
+}
+
+/// Skipping steps gives what taking them one by one does, and leaves offsets a shader can hold.
+#[test]
+fn skipped_steps() {
+    let c = c_from_multiplier(1.0 / 3.0, 1.06);
+    let mut s = 11u32;
+    let word: Vec<u8> = (0..600).map(|_| { s ^= s << 13; s ^= s >> 17; s ^= s << 5; (s & 1) as u8 }).collect();
+    let orbit = Reference::new(&encode(&word, c, precision_for(&word, c, 128)), c, 1200).z;
+    let (table, depth) = (SkipTable::new(&orbit, 2f64.powi(-19)), depth_profile(&word, c));
+    for k in [0, 40, 250, 560] {
+        let r = -depth[k] - 1.0;
+        let skipped = table.at(r);
+        for i in 0..12 {
+            let a = f64::from(i) * 2.4;
+            let (mut d, size) = ([r.exp2() * a.cos(), r.exp2() * a.sin()], (skipped.log2 + r).exp2());
+            for z in &orbit[..skipped.steps] {
+                d = mul([2.0 * z[0] + d[0], 2.0 * z[1] + d[1]], d);
+            }
+            let b = skipped.arg + a;
+            assert!((d[0] - size * b.cos()).hypot(d[1] - size * b.sin()) < 1e-4 * size, "symbol {k}, {} steps", skipped.steps);
+            if k >= 40 {
+                assert!(size > 1e-9 && size < 1e-3 && skipped.steps > k / 2, "offset {size}");
+            }
+        }
+    }
+    let steps: Vec<usize> = (-160..=2).map(|r| table.at(f64::from(r)).steps).collect();
+    assert!(steps.is_sorted_by(|a, b| a >= b) && steps[162] == 0, "a wider view skips less");
 }

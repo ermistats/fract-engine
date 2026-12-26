@@ -27,13 +27,13 @@ Conjugating c mirrors J and sends ρ to 1 − ρ, so the choice of sign is only 
 | major second | 9 : 8 | 1/9 | 9 |
 | minor second | 16 : 15 | 1/16 | 16 |
 
-**From sound to a : b.** Spectral peaks of one note already stand in the ratios 2 : 1, 3 : 2, 4 : 3. `audio/harmony.ts` therefore takes the most salient fundamental, deletes its harmonics, and repeats, so only intervals *between* notes are counted. Their modal value, in cents, is widened to ±18 cents and handed to the Stern–Brocot tree: the first node inside a window is the fraction with the smallest numerator and denominator there. Equal temperament is up to 17.5 cents away from the ratios above, which is what sets the width.
+**From sound to a : b.** Spectral peaks of one note already stand in the ratios 2 : 1, 3 : 2, 4 : 3. `harmony.rs` therefore takes the most salient fundamental, deletes its harmonics, and repeats, so only intervals *between* notes are counted. Their modal value, in cents, is widened to ±18 cents and handed to the Stern–Brocot tree: the first node inside a window is the fraction with the smallest numerator and denominator there. Equal temperament is up to 17.5 cents away from the ratios above, which is what sets the width.
 
-`rotation.ts` measures ρ back from the dynamics (the cyclic order of the critical cycle around α). It does not reuse (1), so the check is a real one.
+`rotation.rs` measures ρ back from the dynamics (the cyclic order of the critical cycle around α). It does not reuse (1), so the check is a real one.
 
 ### Following it through the track
 
-A few seconds of music do not hold enough notes for ±18 cents. Window by window, real songs jump between ratios like 24 : 23 and 17 : 11. So over time (`audio/progression.ts`) every two seconds vote for one of eleven intervals, one per semitone, and Viterbi's algorithm finds the sequence k_t with
+A few seconds of music do not hold enough notes for ±18 cents. Window by window, real songs jump between ratios like 24 : 23 and 17 : 11. So over time (`progression.rs`) every two seconds vote for one of eleven intervals, one per semitone, and Viterbi's algorithm finds the sequence k_t with
 
     max  Σ_t log(share_t(k_t) + 0.03) − 2 · #{t : k_t ≠ k_{t−1}} .
 
@@ -41,11 +41,11 @@ Each class has its bulb of the Mandelbrot set, the one attached to the main card
 
     f_c^q(z) = z ,     (f_c^q)'(z) = λ ,
 
-and the music moves λ. However hard it pushes, |λ| ≤ 0.92 keeps c in the bulb, and with it the q arms and a connected J (`dynamics/component.ts`).
+and the music moves λ. However hard it pushes, |λ| ≤ 0.92 keeps c in the bulb, and with it the q arms and a connected J (`component.rs`).
 
 These equations degenerate at the root λ = 1, where the cycle shrinks onto α like (1 − λ)^{1/q}, and Newton's method slips onto α itself. But c(λ) is analytic on the closed disc, so it is solved on the circle |λ| = 0.8 only and continued as its Taylor series. The coefficients are below 10⁻¹⁶ from the 24th on. Summed at λ = 1 the series gives the known root to 2·10⁻¹⁴, which was not put in.
 
-**Between two bulbs** (`dynamics/tour.ts`) c goes back to the root, along the inside of the cardioid, and in through the next root. Any path between them has to cross at least these two bifurcations: at the first the a arms open at α, at the second the new ones close. This one crosses no others, checked on all 110 ordered pairs with the music at full swing. The straight line does in 84 of them.
+**Between two bulbs** (`tour.rs`) c goes back to the root, along the inside of the cardioid, and in through the next root. Any path between them has to cross at least these two bifurcations: at the first the a arms open at α, at the second the new ones close. This one crosses no others, checked on all 110 ordered pairs with the music at full swing. The straight line does in 84 of them.
 
 dim J = D is solved along the real axis of each bulb, where the dimension grows from the root outwards. Small bulbs do not reach low dimensions (1/16 starts at about 1.56). There the nearest rest point is used and `clamped` is set. On the way along the cardioid J is a quasicircle with a dimension near 1.2.
 
@@ -61,14 +61,14 @@ Higuchi's method gives the loudness curve a fractal dimension D ∈ [1, 2]. We l
 
 Truncating (4) at a fixed n is the textbook route, and it fails exactly where the pictures are good. Near ∂M some branches have contracted by 2²⁰ while others, trapped near α, have barely moved; successive estimates oscillate with the period of the nearest cycle. For the rabbit, n = 8, 12, 16, 18 gave 1.193, 1.491, 1.377, 1.449.
 
-`dimension.ts` cuts the preimage tree by scale:
+`dimension.rs` cuts the preimage tree by scale:
 
     𝓛(T) = { y : |(fⁿ)′(y)| > T for the first time along its branch } ,
     F_T(s) = Σ_{y ∈ 𝓛(T)} |(fⁿ)′(y)|^{−s} .                                               (5)
 
 𝓛(T) covers J by pieces of size comparable to 1/T. By bounded distortion F_T(s) is bounded above and below uniformly in T if and only if s = dim J. One walk of the tree collects 𝓛(T) for every octave of T, and the estimate is the s for which the regression of log F_T(s) on log T has slope zero. Each term keeps its own overshoot past T, which matters: for c = 0 all derivatives are powers of two, and a plain count N(T) would jump instead of scaling. This is robust and takes a millisecond, but it can be off by a few hundredths and does not say by how much. With T from 2⁷ to 2¹⁵ the rabbit comes out at 1.3923 (published: 1.3934).
 
-**With bounds.** `pressure.ts` solves for the eigenfunction of the transfer operator
+**With bounds.** `pressure.rs` solves for the eigenfunction of the transfer operator
 
     (L_s φ)(x) = Σ_{y² + c = x} |2y|^{−s} φ(y) ,      L_s φ = λ(s) φ ,      λ(dim J) = 1 .
 
@@ -200,7 +200,7 @@ Edge k of the Heighway dragon turns by the k-th term of the paper-folding sequen
 
 ## 8. Scaling of the loudness
 
-`audio/multifractal.ts` is MF-DFA with linear detrending. It reproduces h(q) of the binomial cascade and h = ½ for white noise within the tolerances in [VALIDATION.md](VALIDATION.md). On three real tracks the fits were *not* clean power laws (R² between 0.970 and 0.975), because a steady beat singles out one time scale. So nothing is solved from it, and `analyze` prints the fit next to the exponent.
+`multifractal.rs` is MF-DFA with linear detrending. It reproduces h(q) of the binomial cascade and h = ½ for white noise within the tolerances in [VALIDATION.md](VALIDATION.md). On three real tracks the fits were *not* clean power laws (R² between 0.970 and 0.975), because a steady beat singles out one time scale. So nothing is solved from it, and `analyze` prints the fit next to the exponent.
 
 ## References
 
