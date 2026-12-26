@@ -66,9 +66,18 @@ input[type=checkbox] { accent-color: var(--accent) }
 .check { display: flex; gap: 8px; align-items: center; cursor: pointer; color: var(--text-2) }
 .check:has(:disabled) { opacity: .4; cursor: default }
 #transport { display: grid; gap: 10px }
-#save { margin-top: 4px }
-/* live sources and the download sit at the foot of the panel, apart from the track */
-#left .foot { margin-top: auto; position: sticky; bottom: 0; background: var(--bg); padding-bottom: 16px }
+#songs { width: 100%; padding: 0 8px }
+.name:empty { display: none }
+/* live sources and the download open from one small button at the foot of the panel */
+.foot { margin-top: auto; position: sticky; bottom: 0; background: var(--bg); padding: 10px 0 16px; display: flex; gap: 8px }
+.more { width: 32px; height: 28px; border: 1px solid var(--line-2); border-radius: 4px; background: none; color: var(--text-2); display: grid; place-items: center; cursor: pointer }
+.more:hover, .more[aria-expanded='true'] { background: var(--surface-2); color: var(--text) }
+.more svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2; stroke-linecap: round }
+#stop { height: 28px }
+.menu { position: absolute; bottom: calc(100% - 4px); left: 0; min-width: 200px; padding: 4px; display: grid; background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 8px 24px rgb(0 0 0 / .5); z-index: 3 }
+.menu button { height: 32px; padding: 0 10px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer }
+.menu button:hover { background: var(--surface-2) }
+.menu button:disabled { opacity: .4; cursor: default }
 
 .tools { position: absolute; left: 50%; bottom: 14px; translate: -50% 0; display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: rgb(11 11 12 / .88) }
 .tools button { width: 26px; height: 26px; border: 0; border-radius: 4px; background: none; color: var(--text-2); display: grid; place-items: center; cursor: pointer }
@@ -118,7 +127,9 @@ dd { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--
   .sec > summary { position: static }
   .btn, .field select, select { height: 40px }
   .edge { display: none }
-  #left .foot { position: static }
+  .foot { position: relative; bottom: auto }
+  .more { width: 44px; height: 40px }
+  .menu button, #stop { height: 40px }
   .tools { bottom: 6px }
   .tools button { width: 34px; height: 30px }
 }
