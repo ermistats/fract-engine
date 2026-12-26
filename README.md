@@ -120,6 +120,10 @@ The real-time renderers live behind one contract in `src/render/registry.ts`, wi
 - **Loudness is not a clean power law.** On three real tracks the log–log fits reached only R² ≈ 0.97: a steady beat has a preferred scale. The dimension is a well-defined estimate, not proof that the curve is a fractal.
 - **"New" means new here.** A short search found music visualisers that steer Julia sets, but none that solve for these invariants. That was a web search, not a literature review.
 
+## On real recordings
+
+`npm run bench` scores the engine against [GuitarSet](docs/BENCHMARK.md), 120 annotated guitar excerpts. Tempo is right on 59 % (75 % allowing doubles and halves). The solved interval is among the three commonest ones played in 92 % of the accompaniments, and no better than a guess in solos.
+
 ## Development
 
 ```sh

@@ -12,6 +12,7 @@
     "test": "node --test --test-concurrency=8 'test/*.test.ts'",
     "check": "tsc --noEmit",
     "verify": "node cli/main.ts verify",
+    "bench": "node bench/guitarset.ts",
     "web": "vite web",
     "build": "vite build web --outDir ../dist --emptyOutDir"
   },
