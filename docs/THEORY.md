@@ -48,13 +48,30 @@ Truncating (4) at a fixed n is the textbook route, and it fails exactly where th
     𝓛(T) = { y : |(fⁿ)′(y)| > T for the first time along its branch } ,
     F_T(s) = Σ_{y ∈ 𝓛(T)} |(fⁿ)′(y)|^{−s} .                                               (5)
 
-𝓛(T) covers J by pieces of size comparable to 1/T. By bounded distortion F_T(s) is bounded above and below uniformly in T if and only if s = dim J. One walk of the tree collects 𝓛(T) for every octave of T, and the estimate is the s for which the regression of log F_T(s) on log T has slope zero. Each term keeps its own overshoot past T, which matters: for c = 0 all derivatives are powers of two, and a plain count N(T) would jump instead of scaling. With T from 2⁷ to 2¹⁵ the rabbit comes out at 1.3923 (published: 1.3934).
+𝓛(T) covers J by pieces of size comparable to 1/T. By bounded distortion F_T(s) is bounded above and below uniformly in T if and only if s = dim J. One walk of the tree collects 𝓛(T) for every octave of T, and the estimate is the s for which the regression of log F_T(s) on log T has slope zero. Each term keeps its own overshoot past T, which matters: for c = 0 all derivatives are powers of two, and a plain count N(T) would jump instead of scaling. This is robust and takes a millisecond, but it can be off by a few hundredths and does not say by how much. With T from 2⁷ to 2¹⁵ the rabbit comes out at 1.3923 (published: 1.3934).
 
-**Inverse problem.** Along a ray at p/q, the dimension rises from 1 inside the cardioid, climbs through the limb attached at p/q, peaks near ∂M and then falls to 0 as J disperses. A target below the peak is therefore usually met twice, once by a connected set and once by a Cantor set. `lockDimension` scans r = |w| over (1, 1.9] and returns every crossing; the app prefers a connected one. If D is above the peak the closest parameter is returned with `clamped: true`.
+**With bounds.** `pressure.ts` solves for the eigenfunction of the transfer operator
 
-A cover fine enough to trust has about 2²¹ pieces, too many to bisect with. A coarse one is cheap but biased by up to a few hundredths. Its bias varies slowly with r, though, so the solver corrects the defect: solve with the coarse cover, measure the result with the fine one, shift the coarse target by the difference, and solve again. The `dim` it reports is that fine measurement, never the target repeated.
+    (L_s φ)(x) = Σ_{y² + c = x} |2y|^{−s} φ(y) ,      L_s φ = λ(s) φ ,      λ(dim J) = 1 .
 
-The solution is tested with an unrelated method: a box count of J, with boxes accepted by the distance estimate |z| log|z| / |(fⁿ)′|. For targets 1.40, 1.55 and 1.60 it reads 1.405, 1.552 and 1.601.
+φ is kept as value and gradient of log φ on a net of points of J, and interpolated to second order. It is steep where preimages nearly coincide, around the critical orbit, so the spacing of the net is a fixed share κ of the distance to that orbit.
+
+For the bounds φ need not be the eigenfunction. If any positive function, bounded above and below, has L_s^m φ ≤ φ on J, iterating shows that the norms of L_s^n stay bounded, so the pressure is ≤ 0 and dim J ≤ s. With ≥ it is ≥. So the solver takes an s a little above the solution, solves for φ there, and checks L_s⁴φ ≤ φ at points of J that are not on the net; if one fails it goes further out. The same below. That is a finite sample in float64, not interval arithmetic: a numerical enclosure, not a proof.
+
+| | κ | dim J | Bounds | Points |
+|---|---|---|---|---|
+| Rabbit | 0.2 | 1.39312 | ± 0.017 | 424 |
+| | 0.1 | 1.39337 | ± 0.006 | 1066 |
+| | 0.05 | 1.39344 | ± 0.002 | 2749 |
+| Basilica, c = −1 | 0.02 | 1.268353 | ± 0.0002 | 3874 |
+
+For the basilica Pollicott (2025) proves 1.268352 ≤ dim J ≤ 1.268353. For real c < −2 there is an unrelated method that converges faster than exponentially, the determinant of L_s from the periodic points of f (Jenkinson and Pollicott 2002). At c = −5 it gives 0.484798294438, and the net agrees to 10⁻⁷.
+
+Next to parabolic parameters f barely expands, the iteration needs thousands of steps, and the solver returns NaN when its budget runs out. `lockDimension` then falls back on the cover and marks the solution `approximate`.
+
+**Inverse problem.** Along a ray at p/q, the dimension rises from 1 inside the cardioid, climbs through the limb attached at p/q, peaks near ∂M and then falls to 0 as J disperses. A target below the peak is therefore usually met twice, once by a connected set and once by a Cantor set. `lockDimension` scans r = |w| over (1, 1.9] with the cheap cover to see where the target is crossed, and then runs a secant search on the precise measurement; the app prefers a connected solution. If no set on the ray has dimension D, the closest one is returned with `clamped: true`. The `dim` it reports is always a measurement, never the target repeated.
+
+The solution is tested with an unrelated method: a box count of J, with boxes accepted by the distance estimate |z| log|z| / |(fⁿ)′|. For targets 1.40, 1.55 and 1.60 it reads 1.405, 1.551 and 1.600.
 
 ## 3. A track is a point
 
@@ -171,6 +188,8 @@ Edge k of the Heighway dragon turns by the k-th term of the paper-folding sequen
 
 - R. Bowen, *Hausdorff dimension of quasi-circles*, Publ. Math. IHÉS 50 (1979).
 - D. Ruelle, *Repellers for real analytic maps*, Ergodic Theory Dynam. Systems 2 (1982). The expansion 1 + |c|²/(4 ln 2).
+- O. Jenkinson, M. Pollicott, *Calculating Hausdorff dimension of Julia sets and Kleinian limit sets*, Amer. J. Math. 124 (2002). The determinant.
+- M. Pollicott, [*The dimension of the Basilica Julia set*](https://warwick.ac.uk/fac/sci/maths/people/staff/mark_pollicott/p3/basilica-revisited-21september.pdf), note, September 2025. Theorem 1.3: the bounds for c = −1.
 - C. McMullen, *Hausdorff dimension and conformal dynamics III: Computation of dimension*, Amer. J. Math. 120 (1998). The reference values.
 - J. Milnor, *Dynamics in One Complex Variable*. Multipliers, Koenigs linearisation, parabolic points.
 - R. Mañé, P. Sad, D. Sullivan, *On the dynamics of rational maps*, Ann. Sci. ÉNS 16 (1983). Holomorphic motion.

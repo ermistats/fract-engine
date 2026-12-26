@@ -21,6 +21,7 @@ import { TAU, abs, arg } from './dynamics/complex.ts';
 import { lockDimension, scanRay, type DimensionLock, type RayProfile } from './dynamics/dimension.ts';
 import { depthProfile, encode, periodicPoint, precisionFor, refinePeriodic, type PeriodicPoint } from './dynamics/itinerary.ts';
 import type { FixC } from './dynamics/fixed.ts';
+import { encloseDimension, type Enclosure } from './dynamics/pressure.ts';
 import { juliaSignature, type JuliaSignature } from './render/julia.ts';
 
 /** log₂ of the deepest zoom an address may ask for (the deep engine works in float64 exponents). */
@@ -40,6 +41,8 @@ export interface Isomorph {
   /** Every c on that ray with dim J = the track's dimension; `lock` is the one used. */
   locks: DimensionLock[];
   lock: DimensionLock;
+  /** dim J at `lock` with bounds; NaN where they could not be had in time. */
+  enclosure: Enclosure;
   /** dim J along the whole ray, and the regression behind the target. */
   profile: RayProfile;
   higuchi: HiguchiCurve;
@@ -80,9 +83,11 @@ export function isomorph(pcm: Float32Array): Isomorph {
   const target = complexityOf(analysis);
   const profile = scanRay(rotation.turns);
   const locks = lockDimension(rotation.turns, target, profile);
-  // a connected set if there is one: its α point, arms and bays are all in view
-  const lock = locks.find(l => l.connected) ?? locks[0];
+  // a connected set if there is one: its α point, arms and bays are all in view. Measured before estimated
+  const lock = locks.find(l => l.connected && !l.approximate) ?? locks.find(l => !l.approximate) ?? locks.find(l => l.connected) ?? locks[0];
   const c = lock.c;
+  const enclosure = encloseDimension(c, { guess: lock.dim, tests: 1500, maxPoints: 25_000, maxWork: 2e7 });
+  if (Number.isFinite(enclosure.dim)) lock.dim = enclosure.dim;
 
   const bar = barPattern(onsetOf(analysis), analysis.stats.bpm);
   const word = barWord(bar);
@@ -98,7 +103,7 @@ export function isomorph(pcm: Float32Array): Isomorph {
 
   return {
     analysis, harmony, multifractal: mfdfa(frameRms(pcm), { q: [1, 2, 3, 4, 5], minScale: Math.round(FPS) }),
-    rotation, locks, lock, profile, higuchi: higuchiCurve(analysis.features.amp), target, bar, word, loop, loopCenter: loop && refinePeriodic(loop, c, 256), contour, address, depth,
+    rotation, locks, lock, enclosure, profile, higuchi: higuchiCurve(analysis.features.amp), target, bar, word, loop, loopCenter: loop && refinePeriodic(loop, c, 256), contour, address, depth,
   };
 }
 

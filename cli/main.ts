@@ -35,6 +35,8 @@ const { values: opt, positionals } = parseArgs({
   },
 });
 
+const bounds = ({ enclosure: e }: Isomorph) => (Number.isFinite(e.lo + e.hi) ? ` in [${e.lo.toFixed(4)}, ${e.hi.toFixed(4)}]` : '');
+
 function report(iso: Isomorph, name: string): string {
   const { analysis: a, harmony: { interval: iv }, multifractal: mf, rotation: r, lock, loop } = iso;
   const s = a.stats, c = lock.c;
@@ -48,7 +50,7 @@ function report(iso: Isomorph, name: string): string {
     ['interval', iv ? `${iv.cents.toFixed(0)} cents ≈ ${iv.p}/${iv.q} (${iv.error >= 0 ? '+' : ''}${iv.error.toFixed(1)}), ${(iv.strength * 100).toFixed(0)} % of the harmony` : 'none heard'],
     ['  → rotation', `α turns by ${r.p}/${r.q}${r.fromInterval ? ` (Stern–Brocot ${iv!.path})` : ' (from brightness)'}: ${r.q} arms`],
     ['loudness curve', `fractal dimension ${iso.target.toFixed(4)}`],
-    ['  → Julia set', `dim_H = ${lock.dim.toFixed(4)} at |f′(α)| = ${lock.r.toFixed(4)}, ${lock.connected ? 'connected' : 'Cantor dust'}${lock.clamped ? ' (closest this ray allows)' : ''}`],
+    ['  → Julia set', `dim_H = ${lock.dim.toFixed(4)}${bounds(iso)} at |f′(α)| = ${lock.r.toFixed(4)}, ${lock.connected ? 'connected' : 'Cantor dust'}${lock.clamped ? ' (closest this ray allows)' : ''}${lock.approximate ? ' (approximate)' : ''}`],
     ['  → c', `${c[0].toFixed(12)} ${c[1] < 0 ? '−' : '+'} ${Math.abs(c[1]).toFixed(12)}i`],
     ['bar', `${iso.word.join('')} (contrast ${iso.bar.contrast.toFixed(2)})`],
     ['  → cycle', loop ? `period ${loop.period} at ${loop.z[0].toFixed(6)} ${loop.z[1] < 0 ? '−' : '+'} ${Math.abs(loop.z[1]).toFixed(6)}i, |Λ| = ${L!.toFixed(2)}` : 'no short cycle spells it'],
