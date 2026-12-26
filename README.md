@@ -97,6 +97,17 @@ $ fract analyze synth:groove
 
 The runners have no NVIDIA card, so CI compiles the same source for the CPU and compares its pictures with the Rust engine. `fract gpu` does that comparison on a real card.
 
+On an RTX 4070 under Windows 11, 1920 × 1080 with 4 samples a pixel:
+
+| | CPU | GPU | Pixels that differ | Control: 2 % larger view |
+|---|---|---|---|---|
+| Julia | 219 ms | 32 ms | 0.000 % | 10.2 % |
+| Loop, 10¹⁰× | 479 ms | 81 ms | 0.000 % | 10.4 % |
+| Address, a quarter down | 784 ms | 127 ms | 0.000 % | 8.6 % |
+| Address, at the end | 722 ms | 128 ms | 0.000 % | 14.3 % |
+
+A pixel differs when a channel is more than two levels apart. The CPU side uses every core.
+
 ## The page
 
 `npm install && npm run web`, then open the address it prints.
