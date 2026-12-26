@@ -7,7 +7,7 @@ use fract_core::perturb::DeepJulia;
 use fract_core::raster::{self, Figure, JuliaJob, Look, Palette, Slices, iterations_for_scale};
 use fract_core::tour::Tour;
 #[cfg(feature = "cuda")]
-use fract_cuda::Gpu;
+pub use fract_cuda::Gpu;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

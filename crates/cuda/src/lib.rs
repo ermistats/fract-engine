@@ -42,6 +42,8 @@ struct Params {
     bg: [f32; 3],
     stops: [f32; 12],
 }
+// what the compiled kernel says it takes: .param .align 8 .b8 julia_param_0[152]
+const _: () = assert!(size_of::<Params>() == 152 && align_of::<Params>() == 8);
 // SAFETY: plain numbers without padding inside, laid out as in C.
 unsafe impl DeviceRepr for Params {}
 
