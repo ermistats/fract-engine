@@ -15,6 +15,11 @@ const math = (...x: string[]) => `<math display="inline">${x.join('')}</math>`;
 const zn = sub(i('z'), i('n')), zn1 = sub(i('z'), row(i('n'), o('+'), n(1)));
 const eip = sup(i('e'), row(n(2), i('π'), i('i'), i('ρ')));
 
+/** What a view past plain coordinates is made of. */
+export const DEEP_VIEW = [
+  math(sub(i('Z'), i('k')), o('='), o('±'), `<msqrt>${row(sub(i('Z'), row(i('k'), o('+'), n(1))), o('−'), i('c'))}</msqrt>`, o(','), i('σ'), o('='), i('s'), under(o('∏'), row(i('k'), o('&lt;'), i('K'))), n(2), sub(i('Z'), i('k'))),
+];
+
 export const EQUATIONS: Record<FractalType, { eq: string[]; why: string }> = {
   julia: {
     eq: [

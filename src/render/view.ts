@@ -245,6 +245,32 @@ export class ViewController {
     this.onChange();
   }
 
+  /**
+   * Change coordinates without moving anything on screen: world point p becomes
+   * scale·R(−turn)·(p − (x, y)), and the drawing turns by `turn` to compensate. The state, a running
+   * animation and its anchor all go along. A host uses it to keep this controller's numbers near
+   * {0, 0, 1} however deep the picture is (deepPilot.ts).
+   */
+  rechart(x: number, y: number, scale: number, turn = 0): void {
+    const c = Math.cos(turn), s = Math.sin(turn);
+    const map = (p: { x: number; y: number }) => {
+      const dx = (p.x - x) * scale, dy = (p.y - y) * scale;
+      return { x: c * dx + s * dy, y: c * dy - s * dx };
+    };
+    const view = (v: ViewState): ViewState => ({ ...map(v), zoom: v.zoom / scale, rot: (v.rot ?? 0) + turn });
+    this.state = view(this.state);
+    this.target = view(this.target);
+    if (this.anchor) { const w = map({ x: this.anchor.wx, y: this.anchor.wy }); this.anchor = { ...this.anchor, wx: w.x, wy: w.y }; }
+    if (turn) this.animating = true; // ease back to the rotation that was asked for
+  }
+
+  /** Move the centre by (dx, dy) world units and magnify, at once. Ends any animation. */
+  nudge(dx: number, dy: number, zoom: number): void {
+    this.anchor = null;
+    this.state = this.clampState({ ...this.state, x: this.state.x + dx, y: this.state.y + dy, zoom: this.state.zoom * zoom });
+    this.target = { ...this.state };
+  }
+
   isHome(): boolean {
     const s = this.state;
     return Math.abs(s.x) < 1e-6 && Math.abs(s.y) < 1e-6 && Math.abs(s.zoom - 1) < 1e-6 && !this.animating;

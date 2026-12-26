@@ -230,18 +230,8 @@ export interface JuliaParams {
 
 /** Complex half-extent of the frame's shorter side at zoom 1. */
 export const JULIA_SCALE = 1.55;
-/**
- * The deepest zoom. Past the GPU's float32 precision (DEEP_PX in juliaDeep.ts: zoom ≈ 2600–11000
- * depending on the canvas, ≈ 5700 on a laptop) the view is computed on the CPU in float64.
- * Measured like the GPU hand-off: float64 breaks into 2×2 stair-steps at ≈ 2 representable values
- * per device px. Worst case (frame half-side 1500 device px, the set at |Re z| or |Im z| ∈ [1, 2),
- * 2.2e-16 apart) that is zoom ≈ 2.3e12; a 680 px half-side near |z| ≈ 1.2 breaks visibly at 8e12
- * and is clean at 2e12. 1e12 keeps ≥ 2.3× margin (≈ 4.7 values per px in the worst case); against
- * a double-double reference ≈ 2% of pixels differ there, as on the GPU at its old 6000 limit.
- */
-export const JULIA_MAX_ZOOM = 1e12;
-/** The old GPU-only limit (used when Web Workers are unavailable). */
-export const JULIA_GPU_MAX_ZOOM = 6000;
+/** Where plain float32 iteration still resolves every pixel. Deeper views go through a DeepView. */
+export const JULIA_MAX_ZOOM = 2000;
 
 /**
  * The complex point drawn at a world position of the shared view model (world y grows downwards,
@@ -256,15 +246,6 @@ export type RenderQuality = 'draft' | 'full';
 export function iterationsFor(zoom: number, quality: RenderQuality): number {
   const base = 280 + 80 * Math.log2(Math.max(1, zoom));
   return Math.round(Math.min(2000, quality === 'full' ? base * 1.6 : base));
-}
-
-/**
- * Iteration budget for deep (CPU, float64) frames: the 'full' formula without the GPU's 2000 cap,
- * so it continues smoothly from the hand-off (≈ 2000) to ≈ 5600 at 1e12. Interior orbits stop
- * early (periodicity check), so the budget only costs where the picture needs it.
- */
-export function deepIterationsFor(zoom: number): number {
-  return Math.round(Math.max(2000, (280 + 80 * Math.log2(Math.max(1, zoom))) * 1.6));
 }
 
 // ─── shaders ──────────────────────────────────────────────────────────────────

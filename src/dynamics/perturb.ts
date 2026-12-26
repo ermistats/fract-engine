@@ -201,19 +201,19 @@ function linearBlocks(x: Float64Array, y: Float64Array): Level[] {
 }
 
 /** The same pixel without perturbation: every step in full precision. Slow; the ground truth. */
-export function sampleExact(c: C, z0: FixC, maxIter: number): { n: number; escaped: boolean; de: number } {
+export function sampleExact(c: C, z0: FixC, maxIter: number, bailout = BAILOUT): { n: number; escaped: boolean; m2: number; de: number } {
   const cr = toFixed(c[0], z0.bits), ci = toFixed(c[1], z0.bits);
   let z = z0;
-  let dr = 1, di = 0;
+  let dr = 1, di = 0, m2 = 0;
   for (let n = 0; n <= maxIter; n++) {
     const x = toNumber(z.re, z.bits), y = toNumber(z.im, z.bits);
-    const m2 = x * x + y * y;
-    if (n > 0 && m2 > BAILOUT) return { n, escaped: true, de: (0.5 * Math.sqrt(m2) * Math.log(m2)) / Math.hypot(dr, di) };
+    m2 = x * x + y * y;
+    if (n > 0 && m2 > bailout) return { n, escaped: true, m2, de: (0.5 * Math.sqrt(m2) * Math.log(m2)) / Math.hypot(dr, di) };
     if (n === maxIter) break;
     const t = 2 * (x * dr - y * di);
     di = 2 * (x * di + y * dr);
     dr = t;
     z = sqrAdd(z, cr, ci);
   }
-  return { n: maxIter, escaped: false, de: 0 };
+  return { n: maxIter, escaped: false, m2, de: 0 };
 }

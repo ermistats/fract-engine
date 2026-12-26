@@ -15,6 +15,7 @@
 import type { LiveEngine } from '../audio/live.ts';
 import type { Palette } from '../core/palettes.ts';
 import type { Analysis, FractalType } from '../core/types.ts';
+import { DeepPilot } from './deepPilot.ts';
 import { FrameState, LiveFrameState } from './frameState.ts';
 import type { JuliaSignature } from './julia.ts';
 import type { DeepFrame } from './solved.ts';
@@ -48,6 +49,10 @@ export interface StageSignal {
 
 export class Stage {
   readonly view: ViewController;
+  /** The view past what `view` can describe (Julia only). */
+  readonly pilot: DeepPilot;
+  /** Julia's constant as last drawn. */
+  private c: [number, number] | null = null;
   /** Playback position. `time: null` shows the portrait. */
   clock: () => { time: number | null; playing: boolean } = () => ({ time: null, playing: false });
 
@@ -89,6 +94,9 @@ export class Stage {
     this.def = styleDef(opts.style);
     this.view = new ViewController({ maxZoom: this.def.maxZoom, minZoom: this.def.minZoom, interaction: this.def.interaction });
     this.view.bind(host);
+    this.pilot = new DeepPilot(this.view);
+    if (this.def.deep) this.pilot.reset();
+    this.view.rotatable = this.def.rotatable;
     const ro = new ResizeObserver(([e]) => {
       this.w = Math.max(1, e.contentRect.width);
       this.h = Math.max(1, e.contentRect.height);
@@ -115,6 +123,7 @@ export class Stage {
     this.analysis = analysis;
     this.signature = signature;
     this.solved = solved;
+    if (solved) this.pilot.setSymbols(solved.iso.contour);
     this.fs = new FrameState(analysis);
     this.fs.snap(this.clock().time);
     this.feed(false);
@@ -144,9 +153,12 @@ export class Stage {
   setStyle(style: FractalType): void {
     if (style === this.def.key) return;
     this.unmount();
+    this.home();
     this.def = styleDef(style);
-    const { minZoom, maxZoom, interaction, rotatable } = this.def;
+    const { minZoom, maxZoom, interaction, rotatable, deep } = this.def;
+    this.view.panLimit = 3;
     this.view.configure({ minZoom, maxZoom, interaction, rotatable });
+    if (deep) this.pilot.reset();
     this.mount();
     this.feed(!!this.live);
     this.wake();
@@ -156,6 +168,24 @@ export class Stage {
     this.opts.palette = p;
     this.wake();
   }
+
+  /** Back to the home view at once, from any depth. */
+  home(): void {
+    this.pilot.drop();
+    if (this.def.deep) this.pilot.reset();
+    this.view.set({ x: 0, y: 0, zoom: 1, rot: 0 });
+  }
+
+  /**
+   * Zoom about the centre: 1 in, −1 out. Julia keeps going until zoomEnd(), aiming for the nearest
+   * point of the set on the way in; the others take one step.
+   */
+  zoomStart(dir: 1 | -1): void {
+    if (this.def.deep) this.pilot.press(dir, this.c);
+    else this.view.zoomAt(1.6 ** dir, 0, 0, true);
+    this.wake();
+  }
+  zoomEnd(): void { this.pilot.release(); this.wake(); }
 
   /** Something the picture depends on changed: draw again. */
   wake(): void {
@@ -238,7 +268,8 @@ export class Stage {
     }
     const { time, playing } = this.clock();
     const easing = fs.update(dt, time, playing);
-    const viewMoving = this.view.step(dt) || this.view.interacting;
+    let viewMoving = this.view.step(dt) || this.view.interacting;
+    if (this.def.deep && this.pilot.step(dt, this.c)) viewMoving = true;
     if (viewMoving) this.lastChange = now;
 
     if (easing || viewMoving) {
@@ -292,7 +323,7 @@ export class Stage {
     try {
       more = r.draw({
         fs, palette: this.opts.palette, view: this.view.state, width: W, height: H, frame: frameFor(W, H, NO_INSETS, used),
-        dpr: used, pxScale: dpr / used, hue: fs.phase * 0.004, quality, lite: !full && this.lite, still, purpose: 'view',
+        dpr: used, pxScale: dpr / used, hue: fs.phase * 0.004, quality, lite: !full && this.lite, still, purpose: 'view', deep: this.pilot.deep,
       });
     } catch (err) {
       console.error(`[${this.def.key}] draw failed`, err);
@@ -300,7 +331,8 @@ export class Stage {
       this.renderer = null;
       return false;
     }
-    this.opts.onFrame?.({ amp: fs.amp, freq: fs.freq, tex: fs.tex, pulse: fs.pulse, time: fs.time, c: r.liveConstant?.() ?? null, deep: r.deepFrame?.() ?? null });
+    this.c = r.liveConstant?.() ?? null;
+    this.opts.onFrame?.({ amp: fs.amp, freq: fs.freq, tex: fs.tex, pulse: fs.pulse, time: fs.time, c: this.c, deep: r.deepFrame?.() ?? null });
     return more === true;
   }
 }
