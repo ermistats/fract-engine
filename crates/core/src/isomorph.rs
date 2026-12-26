@@ -98,7 +98,7 @@ pub fn isomorph(pcm: &[f32]) -> Isomorph {
     let rms: Vec<f64> = pcm.chunks_exact(HOP).map(|x| (x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / HOP as f64).sqrt()).collect();
     Isomorph {
         address: encode(&contour, c, precision_for(&contour, c, 128)),
-        multifractal: mfdfa(&rms, &[1.0, 2.0, 3.0, 4.0, 5.0], FPS.round() as usize),
+        multifractal: mfdfa(&rms, &[1.0, 2.0, 3.0, 4.0, 5.0], FPS.round() as usize, rms.len() / 6),
         higuchi: higuchi(&analysis.features.amp),
         cycle_centre: cycle.as_ref().map(|p| refine_periodic(p, c, 256)),
         analysis, harmony, rotation, locks, lock, enclosure, ray, target, bar, word, cycle, contour, depth,

@@ -77,3 +77,21 @@ pub fn attracting_cycle(c: C, max_period: usize, settle: usize) -> Option<Cycle>
     }
     None
 }
+
+/// Rotation number of the cycle about α measured from its points: sort them by angle and see how many
+/// places the map moves each. None when it does not rotate them.
+pub fn measured_rotation(c: C, turns: f64, r: f64) -> Option<(usize, usize)> {
+    let cycle = attracting_cycle(c, 256, 200_000).filter(|c| c.period > 1)?;
+    let q = cycle.period;
+    let (s, k) = (TAU * turns).sin_cos();
+    let alpha = [r * k / 2.0, r * s / 2.0];
+    let angle = |i: usize| (cycle.points[i][1] - alpha[1]).atan2(cycle.points[i][0] - alpha[0]);
+    let mut order: Vec<usize> = (0..q).collect();
+    order.sort_by(|&a, &b| angle(a).total_cmp(&angle(b)));
+    let mut place = vec![0; q];
+    for (k, i) in order.into_iter().enumerate() {
+        place[i] = k;
+    }
+    let shift = |i: usize| (place[(i + 1) % q] + q - place[i]) % q;
+    (0..q).all(|i| shift(i) == shift(0)).then(|| (shift(0), q))
+}

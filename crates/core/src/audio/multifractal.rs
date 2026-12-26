@@ -15,11 +15,10 @@ pub struct Multifractal {
     pub fit: f64,
 }
 
-/// None when the scales do not span a factor of four.
-pub fn mfdfa(x: &[f64], q: &[f64], min_scale: usize) -> Option<Multifractal> {
+/// Scales up to n/6 make sense. None when they do not span a factor of four.
+pub fn mfdfa(x: &[f64], q: &[f64], min_scale: usize, max_scale: usize) -> Option<Multifractal> {
     const SCALES: usize = 20;
     let n = x.len();
-    let max_scale = n / 6;
     if max_scale < 4 * min_scale {
         return None;
     }

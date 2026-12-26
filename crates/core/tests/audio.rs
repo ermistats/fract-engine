@@ -118,7 +118,7 @@ fn whole_solution() {
 #[test]
 fn scaling_and_resampling() {
     let q: Vec<f64> = (-5..=5).map(f64::from).collect();
-    let m = mfdfa(&cascade(0.3, 14), &q, 16).unwrap();
+    let m = mfdfa(&cascade(0.3, 14), &q, 16, (1 << 14) / 6).unwrap();
     let want = numbers(&rows("mfdfa").next().unwrap());
     for (g, w) in m.h.iter().chain([&m.fit]).zip(want) {
         near(*g, w, 1e-9);
