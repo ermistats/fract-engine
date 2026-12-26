@@ -4,11 +4,12 @@
 src/
   audio/      analyzer    PCM → features, tempo, energy              any runtime
               harmony     PCM → modal interval                       any runtime
+              progression interval votes → segments over time        any runtime
               rhythm      onset curve → bar word, contour word       any runtime
               multifractal, synth                                    any runtime
               decode      files → PCM                                Node
               live        tab / microphone → features, 43 per s      browser
-  dynamics/   rotation, dimension, itinerary, perturb, deepView, fixed, dragon
+  dynamics/   rotation, dimension, itinerary, perturb, deepView, component, tour, fixed, dragon
   isomorph    music → solved c, cycle, address
   cpu         rasterisers for Julia sets at any depth, and the dragon
   render/     ten real-time renderers, their contract, and a host     browser

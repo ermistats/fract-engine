@@ -225,7 +225,7 @@ const JULIA_STYLE: StyleImpl<GLTarget> = {
       draw(p) {
         const { fs, deep } = p;
         const s = sig ?? juliaSignature(fs.analysis);
-        c = juliaC(s, { amp: fs.amp, freq: fs.freq, pulse: fs.pulse });
+        c = juliaC(s, { amp: fs.amp, freq: fs.freq, pulse: fs.pulse, time: fs.time });
         const hue = s.hue + p.hue;
         frame = null;
         if (!deep) {

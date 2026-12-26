@@ -1,7 +1,6 @@
 /** The test page: a track in, one of ten fractals out, and the maths beside it. */
 import { ANALYSIS_SR } from '../src/audio/analyzer.ts';
 import { live, LiveSupport } from '../src/audio/live.ts';
-import { groove, type GrooveOptions } from '../src/audio/synth.ts';
 import { getPalette, PALETTES, type Palette } from '../src/core/palettes.ts';
 import { isomorphSignature } from '../src/isomorph.ts';
 import { setJuliaCalmQuiet } from '../src/render/julia.ts';
@@ -12,7 +11,7 @@ import { INK, mmss, Plot } from './plot.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const audio = $<HTMLAudioElement>('audio'), seek = $<HTMLInputElement>('seek'), play = $<HTMLButtonElement>('play');
-const solve = $<HTMLInputElement>('solve'), calm = $<HTMLInputElement>('calm'), status = $('status');
+const solve = $<HTMLInputElement>('solve'), follow = $<HTMLInputElement>('follow'), calm = $<HTMLInputElement>('calm'), status = $('status');
 
 interface Track { name: string; pcm: Float32Array; solved: SolvedTrack }
 let track: Track | null = null;
@@ -57,35 +56,25 @@ function analyse(pcm: Float32Array): Promise<SolvedTrack> {
   });
 }
 
-function wav(x: Float32Array): Blob {
-  const b = new DataView(new ArrayBuffer(44 + x.length * 2));
-  const s = (at: number, t: string) => { for (let i = 0; i < t.length; i++) b.setUint8(at + i, t.charCodeAt(i)); };
-  s(0, 'RIFF'); b.setUint32(4, 36 + x.length * 2, true); s(8, 'WAVEfmt ');
-  b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, ANALYSIS_SR, true);
-  b.setUint32(28, ANALYSIS_SR * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, x.length * 2, true);
-  x.forEach((v, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true));
-  return new Blob([b.buffer], { type: 'audio/wav' });
-}
-
 let ticket = 0;
-async function load(name: string, sound: Blob, pcmOf: () => Promise<Float32Array>): Promise<void> {
+async function load(name: string, bytes: () => Promise<ArrayBuffer>, url: () => string): Promise<void> {
   const mine = ++ticket;
   stopLive();
   audio.pause();
   say('Reading the file…');
   try {
-    const pcm = await pcmOf();
+    const pcm = await decode(await bytes());
     if (mine !== ticket) return;
     if (pcm.length < ANALYSIS_SR) throw new Error('That is shorter than a second.');
     say('Solving…');
     const solved = await analyse(pcm);
     if (mine !== ticket) return;
-    URL.revokeObjectURL(audio.src);
-    audio.src = URL.createObjectURL(sound);
+    if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+    audio.src = url();
     track = { name, pcm, solved };
     paint(randomPalette());
+    sync();
     stage.home();
-    $('name').textContent = name;
     say('');
     show();
   } catch (err) {
@@ -93,38 +82,49 @@ async function load(name: string, sound: Blob, pcmOf: () => Promise<Float32Array
   }
 }
 
-async function decode(file: Blob): Promise<Float32Array> {
-  const buf = await new OfflineAudioContext(1, 1, ANALYSIS_SR).decodeAudioData(await file.arrayBuffer());
+async function decode(file: ArrayBuffer): Promise<Float32Array> {
+  const buf = await new OfflineAudioContext(1, 1, ANALYSIS_SR).decodeAudioData(file);
   const mono = new Float32Array(buf.length);
   for (let c = 0; c < buf.numberOfChannels; c++) buf.getChannelData(c).forEach((v, i) => { mono[i] += v / buf.numberOfChannels; });
   return mono;
 }
-const open = (file: File) => load(file.name.replace(/\.[^.]+$/, ''), file, () => decode(file));
+const plain = (file: string) => file.replace(/\.[^.]+$/, '');
 
 /** Hand the current track to the stage and the panel. */
 function show(): void {
   if (!track) return;
-  const signature = solve.checked ? isomorphSignature(track.solved.iso) : null;
+  const signature = solve.checked ? isomorphSignature(track.solved.iso, { follow: follow.checked }) : null;
   stage.setTrack(track.solved.iso.analysis, { signature, solved: track.solved });
   maths.setTrack({ iso: track.solved.iso, pcm: track.pcm }, signature, solve.checked);
   wave.dirty = true;
   wake();
 }
 
-const PRESETS: [string, GrooveOptions][] = [
-  ['Groove, fifth 3:2', {}],
-  ['Groove, fourth 4:3', { ratio: 4 / 3, pattern: '10010010', bpm: 104 }],
-  ['Groove, major third 5:4', { ratio: 5 / 4, pattern: '10110100', bpm: 124 }],
-  ['Groove, tritone 7:5', { ratio: 7 / 5, pattern: '10100100', bpm: 92 }],
-  ['Groove, major second 9:8', { ratio: 9 / 8, pattern: '11010010', bpm: 132 }],
-];
-const preset = $<HTMLSelectElement>('preset');
-preset.append(new Option('Generated…', ''), ...PRESETS.map(([n], i) => new Option(n, String(i))));
-const generate = (i: number) => { const pcm = groove(PRESETS[i][1]); return load(PRESETS[i][0], wav(pcm), async () => pcm); };
-preset.onchange = () => { if (preset.value) void generate(Number(preset.value)); };
-$<HTMLInputElement>('file').onchange = e => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) { preset.value = ''; void open(f); } };
+const songs = $<HTMLSelectElement>('songs');
+const song = (file: string) => {
+  const url = `/songs/${encodeURIComponent(file)}`;
+  return load(plain(file), async () => {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('That song is no longer in songs/.');
+    return r.arrayBuffer();
+  }, () => url);
+};
+const open = (file: File) => { songs.value = ''; return load(plain(file.name), () => file.arrayBuffer(), () => URL.createObjectURL(file)); };
+/** The files in songs/, when the dev server is there to list them. The first one is opened. */
+async function listSongs(): Promise<void> {
+  const files: string[] = await fetch('/songs/').then(r => r.json()).catch(() => []);
+  songs.hidden = !files.length;
+  if (!files.length) { say('Open an audio file, or drop one here.'); return; }
+  const none = new Option('Choose a song…', '');
+  none.hidden = true;
+  songs.replaceChildren(none, ...files.map(f => new Option(plain(f), f)));
+  songs.value = files[0];
+  await song(files[0]);
+}
+songs.onchange = () => { if (songs.value) void song(songs.value); };
+$<HTMLInputElement>('file').onchange = e => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void open(f); };
 document.addEventListener('dragover', e => e.preventDefault());
-document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) { preset.value = ''; void open(f); } });
+document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) void open(f); });
 
 // ─── live sound ───────────────────────────────────────────────────────────────
 
@@ -133,7 +133,7 @@ $<HTMLButtonElement>('tab').disabled = !support.display;
 $<HTMLButtonElement>('mic').disabled = !support.mic;
 const listening = () => live.status === 'listening';
 async function listen(kind: 'mic' | 'display'): Promise<void> {
-  if (listening()) { const was = live.kind; stopLive(); show(); if (was === kind) return; }
+  if (listening()) stopLive();
   audio.pause();
   ticket++;
   try {
@@ -155,20 +155,30 @@ function stopLive(): void {
 /** Controls that depend on whether a track or a live source is playing. */
 function sync(): void {
   const on = listening();
-  $('mic').setAttribute('aria-pressed', String(on && live.kind === 'mic'));
-  $('tab').setAttribute('aria-pressed', String(on && live.kind === 'display'));
-  $('mic').textContent = on && live.kind === 'mic' ? 'Stop' : 'Microphone';
-  $('tab').textContent = on && live.kind === 'display' ? 'Stop' : 'Browser tab';
-  $('transport').hidden = on;
+  $('stop').hidden = !on;
+  $('transport').hidden = on || !track;
   for (const o of solvedMenu.options) if (isFractalType(o.value)) o.disabled = on && !!styleDef(o.value).solved;
   const isJulia = style === 'julia' || style === 'qjulia';
   solve.disabled = on || !isJulia;
+  follow.disabled = on || style !== 'julia' || !solve.checked || !track?.solved.iso.harmony.progression.length;
   calm.disabled = style !== 'julia';
-  $('name').textContent = on ? live.label : track?.name ?? '…';
+  // the menu already shows the name of a song picked there
+  $('name').textContent = on ? live.label : songs.value ? '' : track?.name ?? '';
   if (on) say(live.snapshot ? (live.sounding ? 'Listening' : 'No sound coming in') : `Listening: ${Math.min(3, live.heardSec).toFixed(1)} of 3 s before the first picture`);
 }
+const more = $<HTMLButtonElement>('more'), menu = $('menu');
+function openMenu(on: boolean): void {
+  menu.hidden = !on;
+  more.setAttribute('aria-expanded', String(on));
+  if (on) menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ focusVisible: false } as FocusOptions);
+}
+more.onclick = () => openMenu(menu.hidden);
+document.addEventListener('pointerdown', e => { if (!menu.hidden && !(e.target as Element).closest('.foot')) openMenu(false); });
+menu.addEventListener('click', () => openMenu(false));
+menu.parentElement!.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { openMenu(false); more.focus(); e.stopPropagation(); } });
 $('mic').onclick = () => void listen('mic');
 $('tab').onclick = () => void listen('display');
+$('stop').onclick = () => { stopLive(); show(); say(''); };
 live.subscribe(() => {
   if (listening()) sync();
   else if (live.endedReason) { const why = live.endedReason; live.endedReason = null; sync(); show(); say(why); }
@@ -248,7 +258,7 @@ function paint(p: Palette): void {
   wave.dirty = true;
   wake();
 }
-solve.onchange = show;
+solve.onchange = follow.onchange = () => { sync(); show(); };
 calm.onchange = () => { setJuliaCalmQuiet(calm.checked); show(); };
 
 // ─── view, panels, keys ───────────────────────────────────────────────────────
@@ -317,4 +327,4 @@ function tick(now: number): void {
 paint(randomPalette());
 pick('julia');
 requestAnimationFrame(tick);
-void generate(0);
+void listSongs();

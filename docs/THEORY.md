@@ -31,6 +31,24 @@ Conjugating c mirrors J and sends ρ to 1 − ρ, so the choice of sign is only 
 
 `rotation.ts` measures ρ back from the dynamics (the cyclic order of the critical cycle around α). It does not reuse (1), so the check is a real one.
 
+### Following it through the track
+
+A few seconds of music do not hold enough notes for ±18 cents. Window by window, real songs jump between ratios like 24 : 23 and 17 : 11. So over time (`audio/progression.ts`) every two seconds vote for one of eleven intervals, one per semitone, and Viterbi's algorithm finds the sequence k_t with
+
+    max  Σ_t log(share_t(k_t) + 0.03) − 2 · #{t : k_t ≠ k_{t−1}} .
+
+Each class has its bulb of the Mandelbrot set, the one attached to the main cardioid at e^{2πi·p/q}. In the bulb every c has one attracting cycle of period q, and its multiplier λ is a conformal coordinate: the bulb is the disc |λ| < 1 (Douady and Hubbard). So c is given by λ instead of by an angle and a radius,
+
+    f_c^q(z) = z ,     (f_c^q)'(z) = λ ,
+
+and the music moves λ. However hard it pushes, |λ| ≤ 0.92 keeps c in the bulb, and with it the q arms and a connected J (`dynamics/component.ts`).
+
+These equations degenerate at the root λ = 1, where the cycle shrinks onto α like (1 − λ)^{1/q}, and Newton's method slips onto α itself. But c(λ) is analytic on the closed disc, so it is solved on the circle |λ| = 0.8 only and continued as its Taylor series. The coefficients are below 10⁻¹⁶ from the 24th on. Summed at λ = 1 the series gives the known root to 2·10⁻¹⁴, which was not put in.
+
+**Between two bulbs** (`dynamics/tour.ts`) c goes back to the root, along the inside of the cardioid, and in through the next root. Any path between them has to cross at least these two bifurcations: at the first the a arms open at α, at the second the new ones close. This one crosses no others, checked on all 110 ordered pairs with the music at full swing. The straight line does in 84 of them.
+
+dim J = D is solved along the real axis of each bulb, where the dimension grows from the root outwards. Small bulbs do not reach low dimensions (1/16 starts at about 1.56). There the nearest rest point is used and `clamped` is set. On the way along the cardioid J is a quasicircle with a dimension near 1.2.
+
 ## 2. The set has the dimension of the sound
 
 Higuchi's method gives the loudness curve a fractal dimension D ∈ [1, 2]. We look for c on the ray arg w = 2πρ with
@@ -173,6 +191,7 @@ Edge k of the Heighway dragon turns by the k-th term of the paper-folding sequen
 - D. Ruelle, *Repellers for real analytic maps*, Ergodic Theory Dynam. Systems 2 (1982). The expansion 1 + |c|²/(4 ln 2).
 - C. McMullen, *Hausdorff dimension and conformal dynamics III: Computation of dimension*, Amer. J. Math. 120 (1998). The reference values.
 - J. Milnor, *Dynamics in One Complex Variable*. Multipliers, Koenigs linearisation, parabolic points.
+- A. Douady, J. H. Hubbard, *Étude dynamique des polynômes complexes*, Publ. Math. d’Orsay (1984–85). The multiplier map.
 - R. Mañé, P. Sad, D. Sullivan, *On the dynamics of rational maps*, Ann. Sci. ÉNS 16 (1983). Holomorphic motion.
 - T. Higuchi, *Approach to an irregular time series on the basis of the fractal theory*, Physica D 31 (1988).
 - J. W. Kantelhardt et al., *Multifractal detrended fluctuation analysis of nonstationary time series*, Physica A 316 (2002).
